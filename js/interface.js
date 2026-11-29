@@ -534,15 +534,15 @@ function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=
      t==='hit'&&(d.bot!=null||!teamCanHit(cn.peer,d.to))||
      t==='bh'&&(!target||teamMode()&&mpTeams[cn.peer]===target.team))return false;
   v.dmg=v.dmg.filter(entry=>n-entry[0]<1000);v.dmg.push([n,d.d]);
-  if(v.dmg.reduce((sum,entry)=>sum+entry[1],0)>760)return bad();
+  if(v.dmg.reduce((sum,entry)=>sum+entry[1],0)>760)return false;
   if(t==='hit')rememberDamage(d);
  }else if(t==='zdn'){
   const player=bots.find(b=>b.net&&b.id===cn.peer);
   if(!run||over||!player||v.deadAt!=null)return false;
-  v.deadAt=n;v.downRound=zq.r;
+  v.deadAt=n;v.downRound=zq.r;v.last=null;
  }else if(t==='dead'){
   if(!run||over||mode==='Zombies'||v.deadAt!=null)return false;
-  v.deadAt=n;
+  v.deadAt=n;v.last=null;
   const recent=recentDamage.get(cn.peer)?.get(d.by);
   recentDamage.delete(cn.peer);
   const attributed=mode!=='Zombies'&&recent&&n-recent.at<12000;
@@ -552,12 +552,17 @@ function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=
  else if(t=='zqh'){
   const dm=d.d,Wk=typeof d.k==='string'&&hasOwn(W,d.k)?W[d.k]:null,meleeCap=sel.map==='Hollow Estate'?24000:16000;
   const cap=d.m?meleeCap:Wk?Math.max(Wk.d||0,Wk.ex?Wk.ex.d||0:0)*3*9*2*1.6:0;
-  if(!Number.isFinite(dm)||dm<0||(!d.m&&!Wk)||dm>cap)return bad();
+  if(!Number.isFinite(dm)||dm<0||(!d.m&&!Wk))return bad();
+  if(dm>cap)return false;
   if(d.k==='KEY'&&(sel.map!==JUPITER_MAP||!zq?.jupiter?.owners.has(d.id)||dm>4200))return false;
   if(d.k==='ULT'&&(!zq?.jupiter?.quest?.armed.has(d.id)||dm>1800))return false;
-  v.zd=v.zd.filter(x=>n-x[0]<1000);v.zd.push([n,dm]);
-  const hitLimit=sel.map==='London'||d.k==='ULT'?90:45;
-  if(v.zd.length>hitLimit||v.zd.reduce((a,x)=>a+x[1],0)>60000)return bad();
+  // A shotgun, Keyshooter volley or upgraded automatic can create many
+  // packets in one frame. Throttle excess hits without removing the seat.
+  v.zd=v.zd.filter(x=>n-x[0]<1000);
+  const hitLimit=sel.map===JUPITER_MAP?100:sel.map==='London'||d.k==='ULT'?90:55;
+  const damageLimit=sel.map===JUPITER_MAP?130000:85000;
+  if(v.zd.length>=hitLimit||v.zd.reduce((a,x)=>a+x[1],dm)>damageLimit)return false;
+  v.zd.push([n,dm]);
  }
  else if(t=='s'){
   if(!validNetPose(d))return bad();
@@ -574,7 +579,12 @@ function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=
    v.deadAt=null;v.last=null;recentDamage.delete(cn.peer);
   }
   if(mode==='Zombies')d.dn=Number(!d.al&&d.dn===1);
-  if(!portal&&v.last){const dt=(n-v.last.n)/1000;if(dt>.01&&dt<1.5&&Math.hypot(x-v.last.x,z-v.last.z)/dt>38){v.last.n=n;return bad()}}
+  if(!portal&&v.last){
+   const dt=(n-v.last.n)/1000;
+   // Use the last accepted pose. Rejected updates may arrive in bursts after
+   // a frame stall, or while a knock / round respawn is still in transit.
+   if(dt<1.5&&Math.hypot(x-v.last.x,z-v.last.z)>1+Math.max(.066,dt)*38)return false;
+  }
   v.last={x,z,n};
  }
  else if(t==='nuke'){const r=board().find(row=>row.id===cn.peer);if(d.by!==cn.peer||!r||r.k<20||v.nk++>0)return bad()}
@@ -869,7 +879,7 @@ function beginNet(map,m,teams,guide=sel.zguide){netZGuide=guide==='directed'?'di
  if(!isHost&&!window.SD_SPLIT){paused=1;showPause();$('#pt').textContent='Match ready'}}
 function netShot(k,o,d,len,hand=0){netSend({t:'sh',w:k,hand,ppap:mode==='Zombies'?cw()?.pap||0:0,x:+(o.x+d.x*len).toFixed(1),y:+(o.y+d.y*len).toFixed(1),z:+(o.z+d.z*len).toFixed(1)})}
 function mpEnd(t){netSend({t:'end',w:t,ht:myTeam,nk:NUKE_BY||0,bd:board().map(r=>[r.id,r.nm,r.k,r.d,r.tm,r.operator]),sc:teamMode()?(mode=='Capture the Flag'?cs:mode=='Domination'||mode=='Hardpoint'?ds:mode=='Kill Confirmed'?kc:{A:ts.A||0,B:ts.B||0}):null})}
-function netTick(dt){if(!run)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+yaw.toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
+function netTick(dt){if(!run)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
  if(isHost&&mode!='Private'){bacc+=dt;if(bacc>.1){bacc=0;if(mode!='Zombies')netSend({t:'b',l:bots.filter(b=>!b.net).map(b=>[b.i,b.team,b.al?1:0,+b.x.toFixed(1),+b.z.toFixed(1),b.nm,b.wk,b.rl>0?1:0,+b.y.toFixed(2)])})}oacc+=dt;if(oacc>.25){oacc=0;netSend({t:'ob',s:$('#ob').textContent})}}
  const k=Math.min(1,dt*12);for(const b of bots)if(b.net){b.x+=(b.tx-b.x)*k;b.y+=(b.ty-b.y)*k;b.z+=(b.tz-b.z)*k;b.m.position.set(b.x,b.y,b.z);b.tyaw=b.yaw+Math.PI;if(!b.al&&b.ry==null)b.m.rotation.y=b.tyaw;const lie=mode=='Zombies'&&!b.al&&b.dn;if(!b.al){b.m.rotation.y=b.tyaw}const pp=b.pp||0,ry_=b.ry==null?b.tyaw:b.ry,sf=lie?0:pp*.85;b.m.rotation.x=lie?-1.5:pp*(b.st==4?1.05:1.45);b.m.position.set(b.x-Math.sin(ry_)*sf,b.y+(lie?.16:pp*(b.st==4?.55:.17)),b.z-Math.cos(ry_)*sf);b.m.visible=!!b.al||!!lie;b.hp=1e9}
  if(!isHost&&mode=='Domination')for(const z of zones)zoneVis(z);
@@ -1341,7 +1351,13 @@ function navUnstick(b){const n=NAV.n,[i,j]=navCell(b.x,b.z),[a,c]=NAV.g[j*n+i]?n
 /* move an agent one step towards (tx,tz) around obstacles; fl is a flow field for the target (zombies) or omitted (A*). Returns the straight distance left. */
 function navMove(b,dt,tx,tz,sp,fl){b.nc=(b.nc||0)-dt;if(b.nc<=0){b.nc=1.2+Math.random();if(!navOK(b.x,b.z)&&NAV.comp)navRescue(b)}const dx=tx-b.x,dz=tz-b.z,D=Math.hypot(dx,dz);let gx=tx,gz=tz;
  if(D>1.4&&!navLos(b.x,b.z,tx,tz)){
-  if(fl){const r=navFlowTarget(fl,b.x,b.z);if(r){gx=r[0];gz=r[1]}}
+  if(fl){
+   const [i,j]=navCell(b.x,b.z),cell=j*NAV.n+i;
+   if(b.flowMap!==fl||b.flowCell!==cell){
+    b.flowMap=fl;b.flowCell=cell;b.flowNext=navFlowTarget(fl,b.x,b.z);
+   }
+   const r=b.flowNext;if(r){gx=r[0];gz=r[1]}
+  }
   else{b.nt=(b.nt||0)-dt;if(!b.np||b.nt<=0||Math.hypot(tx-(b.ntx||0),tz-(b.ntz||0))>3){b.np=navPath(b.x,b.z,tx,tz);b.nt=.6+Math.random()*.4;b.ni=0;b.ntx=tx;b.ntz=tz}
    const p=b.np;if(p&&p.length){while(b.ni<p.length-1&&(Math.hypot(p[b.ni][0]-b.x,p[b.ni][1]-b.z)<.9||navLos(b.x,b.z,p[b.ni+1][0],p[b.ni+1][1])))b.ni++;gx=p[b.ni][0];gz=p[b.ni][1]}}}
  b.sk=(b.sk||0)+dt;if(b.sk>=.5){const mvd=Math.hypot(b.x-(b.skx==null?b.x:b.skx),b.z-(b.skz==null?b.z:b.skz));b.skx=b.x;b.skz=b.z;b.sk=0;
@@ -1581,7 +1597,7 @@ function buildKatana(){const g=new THREE.Group(),L=.7,w=.034,t=.0075,sori=.03,ph
  for(const sd of[1,-1]){bx_(.012,.017,.004,gold,0,-.1,sd*.0148);bx_(.012,.017,.004,gold,0,-.176,sd*.0148);bx_(.006,.008,.0045,gold,0,-.1,sd*.0148)}
  cyl(.0188,.0178,.016,gold,-.3,.8);cyl(.0085,.0085,.018,iron,-.3,.8);const kn=new THREE.Mesh(new THREE.SphereGeometry(.007,8,6),red);kn.position.set(0,-.31,.012);g.add(kn);bx_(.006,.05,.004,red,0,-.338,.012,0,0,.1);bx_(.005,.04,.004,red,.004,-.34,.012,0,0,-.12);
  g.visible=false;return g}
-var katG=buildKatana();C.add(katG);
+var katG=buildKatana();viewRig.add(katG);
 const katReady={p:0,x:.172,y:-.108,z:-.62,rx:-1.00,ry:.12,rz:-.62};
 const katMotion=[
  katReady,
@@ -1777,7 +1793,7 @@ function vrMenu(dt,gr,gl){const box=menuBox();if(!vm)vrMenuInit();const rh=vrHan
 var b4=(g,i)=>!!(g&&g.buttons[i]&&g.buttons[i].pressed);
 function vrMenuClear(){if(vm){for(const o of[vm.mesh,vm.dot,vm.ray])if(o&&o.parent)o.parent.remove(o);vm.placed=false;vmHover=null}}
 function vrStart(){vrMenuClear();xrRig=xrRig||(()=>{const r=new THREE.Group();S.add(r);return r})();S.remove(C);xrRig.add(C);rigYaw=yaw;for(const c of xrCtl)xrRig.add(c);xrGunIn=0;xrSnap=0;sun.castShadow=false;xrWrist=vrPanel();vmLatch=null;R.setAnimationLoop(gameFrame)}
-function vrEnd(){R.setAnimationLoop(null);xrS=null;if(xrRig){xrRig.remove(C);S.add(C);for(const c of xrCtl)xrRig.remove(c);if(vm){for(const o of[vm.mesh,vm.dot,vm.ray])if(o.parent)o.parent.remove(o);vm.placed=false}}C.add(gun);gun.position.copy(FP_REST);gun.rotation.set(0,0,0);if(xrWrist&&xrWrist.m.parent)xrWrist.m.parent.remove(xrWrist.m);xrWrist=null;sun.castShadow=gfxQ=='high';C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();trig=0;gpTrig=0;for(const k in key)key[k]=false;if(run&&!over&&!paused)pausePad()}
+function vrEnd(){R.setAnimationLoop(null);xrS=null;if(xrRig){xrRig.remove(C);S.add(C);for(const c of xrCtl)xrRig.remove(c);if(vm){for(const o of[vm.mesh,vm.dot,vm.ray])if(o.parent)o.parent.remove(o);vm.placed=false}}viewRig.add(gun);gun.position.copy(FP_REST);gun.rotation.set(0,0,0);if(xrWrist&&xrWrist.m.parent)xrWrist.m.parent.remove(xrWrist.m);xrWrist=null;sun.castShadow=gfxQ=='high';C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();trig=0;gpTrig=0;for(const k in key)key[k]=false;if(run&&!over&&!paused)pausePad()}
 function vrPre(dt){const rh=vrHand('right'),lh=vrHand('left'),gr=rh&&rh.userData.gp,gl=lh&&lh.userData.gp;
  if(!inMatch()){ /* menus, pause, podium: the rig floats at the camera the menu uses, controllers become a laser pointer */
   for(const k in key)key[k]=false;trig=0;gpTrig=0;actAds(0);const _fin=typeof fin!='undefined'&&fin,_kind=_fin?2:run?1:0;
@@ -1875,7 +1891,7 @@ function mkFpHand(side,glove,pad,trigger=false,thread=pad,skin=null){
 }
 function mkFpArm(side){
  const up=new THREE.Group(),fo=new THREE.Group(),hand=new THREE.Group(),L1=.6,L2=.56;
- hand.position.y=-L2;fo.add(hand);C.add(up,fo);
+ hand.position.y=-L2;fo.add(hand);viewRig.add(up,fo);
  return {up,fo,L1,L2,baseUpper:L1,baseForearm:L2,hand,side,firstPerson:true,kits:new Map(),active:null};
 }
 function fpEquipOperator(){

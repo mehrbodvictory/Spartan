@@ -10391,7 +10391,8 @@ function estTick(dt){const t=EST.tm+=dt,M=MAPS[sel.map];if(!M||!M.zm)return;
  const inside=sel.map===JUPITER_MAP?false:!M.modName&&!!eRoomAt(P.x,P.z);EST.amb=(EST.amb==null?1:EST.amb);EST.amb+=((inside?.62:1)-EST.amb)*Math.min(1,dt*2.2);
  const lt=EST.lt,dayM=!!M.day;lt.next-=dt;if(dayM)lt.next=Math.max(lt.next,60);if(lt.next<=0){lt.next=9+Math.random()*19;lt.flash=1;lt.rep=Math.random()<.5?2:1;setTimeout(()=>{if(zq){noise(1.6,90,.45);beep(48,1.3,'sawtooth',.09)}},350+Math.random()*1100)}
  if(lt.flash>0){lt.flash=Math.max(0,lt.flash-dt*(lt.flash>.5?2.6:1.6));if(lt.flash<.3&&lt.rep>1){lt.rep--;lt.flash=.9}}
- const base=(M.hemi||.62)*(LX.pbr?.55:1);hemi.intensity=base*EST.amb*(1+lt.flash*(dayM?.25:1.7));sun.intensity=((M.sunI==null?.3:M.sunI)*(LX.pbr?1.2:1))*(1+lt.flash*(dayM?.3:3.2));if(lt.flash>.4)LX.fx.pulse=Math.max(LX.fx.pulse,lt.flash*(dayM?.12:.25));
+ const lampRig=mapG?.userData.jovianLamps;if(lampRig)updateJovianLamps(lampRig,dt);
+ const base=(lampRig&&LX.q==='high'?.52:(M.hemi||.62))*(LX.pbr?.55:1);hemi.intensity=base*EST.amb*(1+lt.flash*(dayM?.25:1.7));sun.intensity=((M.sunI==null?.3:M.sunI)*(LX.pbr?1.2:1))*(1+lt.flash*(dayM?.3:3.2));if(lt.flash>.4)LX.fx.pulse=Math.max(LX.fx.pulse,lt.flash*(dayM?.12:.25));
  if(EST.fog)for(const f of EST.fog){f.s.position.x+=f.vx*dt;if(f.s.position.x>52)f.s.position.x=-52;if(f.s.position.x<-52)f.s.position.x=52;f.s.material.opacity=.14+.1*Math.sin(t*.3+f.ph)}
  /* the pooled lights */
  estLights(dt,t)}
@@ -14477,10 +14478,91 @@ function jupiterSky(c,w,h,gradient,stars,glow,wrap,random){
  c.restore();
 }
 
+// One relief and paint sheet per panel design. Large installed panels share both textures.
+const jovianPanelSheets=new Map(),jovianPanelMaterials=new Map();
+function jovianPanelMaterial(color,overhead=false){
+ const key=color+'/'+overhead;
+ if(jovianPanelMaterials.has(key))return jovianPanelMaterials.get(key);
+ if(!jovianPanelSheets.has(overhead)){
+  const makeCanvas=()=>Object.assign(document.createElement('canvas'),{width:512,height:512});
+  const paint=makeCanvas(),relief=makeCanvas(),p=paint.getContext('2d'),h=relief.getContext('2d');
+  p.fillStyle='#90989c';p.fillRect(0,0,512,512);
+  h.fillStyle='#444';h.fillRect(0,0,512,512);
+  const plate=(x,y,w,d,cut,tone)=>{
+   for(const [ctx,fill,edge] of [[p,tone,'#566169'],[h,'#bcbcbc','#777']]){
+    ctx.beginPath();ctx.moveTo(x+cut,y);ctx.lineTo(x+w-cut,y);ctx.lineTo(x+w,y+cut);
+    ctx.lineTo(x+w,y+d-cut);ctx.lineTo(x+w-cut,y+d);ctx.lineTo(x+cut,y+d);
+    ctx.lineTo(x,y+d-cut);ctx.lineTo(x,y+cut);ctx.closePath();
+    ctx.fillStyle=fill;ctx.fill();ctx.lineWidth=3;ctx.strokeStyle=edge;ctx.stroke();
+   }
+   for(const dx of [9,w-9])for(const dy of [9,d-9]){
+    p.fillStyle='#57616a';p.fillRect(x+dx-2,y+dy-2,5,5);
+    p.fillStyle='#c6cbd0';p.fillRect(x+dx-1,y+dy-1,3,1);
+   }
+  };
+  plate(5,5,502,96,8,'#b9c1c6');
+  plate(5,106,316,294,20,'#e1e5e5');plate(326,106,181,294,12,'#c8cfd2');
+  plate(5,406,502,101,8,'#a1a9ae');
+  for(let i=0;i<(overhead?20:12);i++){
+   const y=133+i*(overhead?12:15);
+   for(const ctx of [p,h]){
+    ctx.fillStyle=ctx===p?'#59666c':'#555';ctx.fillRect(349,y,133,5);
+    ctx.fillStyle=ctx===p?'#f1f2ed':'#ddd';ctx.fillRect(349,y+5,133,2);
+   }
+  }
+  let seed=8735;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  for(let i=0;i<2700;i++){
+   p.fillStyle=random()<.5?'rgba(45,38,34,.13)':'rgba(255,255,244,.2)';
+   p.fillRect(random()*512,random()*512,.6+random()*6,1);
+  }
+  p.fillStyle='#515c60';p.fillRect(28,337,106,29);
+  p.font='bold 15px monospace';p.fillStyle='#f2ddae';p.fillText(overhead?'AIR / 04':'P  //  17',35,357);
+  for(let i=0;i<6;i++){p.fillStyle=i%2?'#6a6860':'#ceb881';p.fillRect(30+i*9,372,7,4)}
+  const texture=canvas=>{const t=new THREE.CanvasTexture(canvas);t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());return t};
+  jovianPanelSheets.set(overhead,{map:texture(paint),bumpMap:texture(relief)});
+ }
+ const mat=LX.patch(new THREE.MeshStandardMaterial({color,...jovianPanelSheets.get(overhead),roughness:.56,metalness:.33,bumpScale:.045}));
+ jovianPanelMaterials.set(key,mat);return mat;
+}
+// Reuse a small set of overhead lamps. Keep the shadow on the same fixture until
+// another is clearly closer so walking between ceiling strips does not chatter.
+function updateJovianLamps(rig,dt){
+ const view=jupiterIntroActive()?zq.jupiter.intro.camera.position:C.position;
+ const room=jupiterAt(view.x,view.z)?.room;
+ if(!room||LX.q!=='high'){for(const lamp of rig.lamps)lamp.light.intensity=0;return}
+ const fixtures=rig.rooms[room];
+ for(const lamp of rig.lamps){
+  let best=null,score=Infinity;
+  for(const f of fixtures){
+   if(rig.selected.has(f))continue;
+   const dist=(view.x-f.x)**2+(view.z-f.z)**2-(f===lamp.fixture?5:0);
+   if(dist<score){score=dist;best=f}
+  }
+  if(!best){lamp.light.intensity=0;continue}
+  rig.selected.add(best);
+  if(lamp.fixture!==best){
+   lamp.fixture=best;lamp.light.position.set(best.x,best.y,best.z);
+   lamp.light.target.position.set(best.x,best.y-1,best.z);
+   lamp.light.color.setHex(jupiterRooms[room].light);lamp.light.intensity=0;
+  }
+  const power=2.65*Math.min(1,Math.max(0,1-score/185));
+  lamp.light.intensity+=(power-lamp.light.intensity)*Math.min(1,dt*9);
+ }
+ rig.selected.clear();
+}
 function jupiterDeck(g){
  EST.sd=281;EST.dyn=[];EST.spots=[];EST.fog=[];EST.ptm=null;
  EST.mapG=g;EST.tm=0;EST.amb=1;EST.lt={next:60,flash:0,rep:0};
  EST.pool=Array.from({length:5},()=>{const L=new THREE.PointLight(0xffffff,0,15,1.65);g.add(L);return {L,s:null}});
+ const rig={rooms:Object.fromEntries(Object.keys(jupiterRooms).map(id=>[id,[]])),lamps:[],selected:new Set()};
+ for(let i=0;i<3;i++){
+  const light=new THREE.SpotLight(0xffffff,0,16,.91,.73,1.45);
+  light.visible=LX.q==='high';light.castShadow=i===0&&light.visible;light.shadow.mapSize.set(512,512);
+  light.shadow.camera.near=.22;light.shadow.bias=-.0006;light.shadow.normalBias=.035;
+  g.add(light,light.target);rig.lamps.push({light,fixture:null});
+ }
+ g.userData.jovianLamps=rig;
  const dark=eM(0x25303b,0,.57,.58),steel=eM(0x75808c,0,.45,.62);
  const black=eM(0x121b25,0,.68,.46),copper=eM(0xb2794f,0,.56,.53);
  const glass=new THREE.MeshBasicMaterial({color:0x8cd7eb,transparent:true,opacity:.095,side:THREE.DoubleSide,depthWrite:false});
@@ -14489,6 +14571,8 @@ function jupiterDeck(g){
   tint[id]=eM(room.wall,0,.62,.34);signal[id]=eBasic(room.light,1);
   rooms[id]=new THREE.Group();g.add(rooms[id]);
  }
+ const detailed=LX.q==='high',ceilingPlate=detailed?jovianPanelMaterial(0x536271,true):dark;
+ const wallPlate=id=>detailed?jovianPanelMaterial(jupiterRooms[id].wall):tint[id];
  const roof=new THREE.Group();roof.userData.jupiterCeiling=true;g.add(roof);
  const block=(root,mat,x,y,z,w,h,d,rz=0)=>eMk(root,EG.box,mat,x,y,z,w,h,d,0,0,rz);
  const pipe=(root,mat,x,y,z,r,h,axis=0)=>eMk(root,EG.cyl,mat,x,y,z,r,h,r,axis);
@@ -14506,9 +14590,10 @@ function jupiterDeck(g){
  for(const cell of jupiterCells){
   const {x,z,room,row,col}=cell,y=jupiterFloor(x,z)+jupiterRooms[room].roof;
   const sections=jovianRoofSections(x,z,JUPITER_CELL+.015);
-  for(const [sx,sz,w,d] of sections)block(roof,dark,sx,y+.17,sz,w,.34,d);
+  for(const [sx,sz,w,d] of sections)block(roof,ceilingPlate,sx,y+.17,sz,w,.34,d);
   if((row+col)%2===0&&sections.length===1&&sections[0][2]>5.4&&sections[0][3]>5.4){
    const root=rooms[room];
+   rig.rooms[room].push({x,y:y-.34,z});
    block(root,black,x,y-.12,z,4.5,.24,.39);
    block(root,signal[room],x,y-.253,z,3.85,.055,.13).castShadow=false;
    for(const side of [-1,1])block(root,steel,x+side*2.16,y-.22,z,.21,.23,.51);
@@ -14549,7 +14634,7 @@ function jupiterDeck(g){
    beam(signal[cell.room],0,1.06,width-.41,.055,.735).castShadow=false;
    beam(steel,0,1.38,width-.25,.07,.73);
   }else{
-   beam(tint[cell.room],0,h/2,width,h);
+   beam(wallPlate(cell.room),0,h/2,width,h);
    beam(dark,0,.5,width,.73,.66);
    beam(steel,0,h-1.07,width,.23,.68);
    for(const side of [-1,1]){
@@ -14761,9 +14846,13 @@ function jupiterMarkEnemy(b){
  b.rise=b.riseD=.52;b.riseY=0;
 }
 
-function jupiterKeyHitPoints(b){
+function jupiterKeyHitPoints(b,points=[V(),V(),0,0]){
  const key=b.m.userData.key,s=key.scale.x;
- return [V(b.x,b.y+key.position.y+.47*s,b.z),V(b.x,b.y+key.position.y-.3*s,b.z),.43*s,.54*s];
+ const y=b.y+key.position.y;
+ points[0].set(b.x,y+.47*s,b.z);
+ points[1].set(b.x,y-.3*s,b.z);
+ points[2]=.43*s;points[3]=.54*s;
+ return points;
 }
 
 function jupiterKeyShot(origin,dir,distance,flash=true){
@@ -15170,6 +15259,7 @@ function jupiterQuestMarkBoss(b){
  if(b.jupiterBoss)return;
  b.jupiterBoss=true;b.nm=jupiterQuestBossName;
  const key=b.m.userData.key;
+ key.material=eM(0xffad36,0x6e2c07,.36,.59);
  b.jupiterCape=jovianDressKing(key);
  const ring=new THREE.Mesh(new THREE.TorusGeometry(.54,.033,8,30),zPuMat(0x61e4ff,.85));
  ring.position.y=1.04;ring.rotation.x=Math.PI/2;ring.visible=false;key.add(ring);
@@ -15227,7 +15317,7 @@ function jupiterQuestBossDamage(b,damage,by,weapon){
  b.al=0;b.atk=0;b.m.visible=false;zdead.push({b,t:0});q.boss=null;
  jupiterClearHazard(q);
  q.stage=JP.ESCAPE;q.spawnIn=1.2;
- jovianCue(q,'fallen',jupiterQuestBossName,'The launch yard is clear. Get to the pod.',b);
+ jovianCue(q,'fallen',jupiterQuestBossName,'Get to the pod. The Keys are still coming.',b);
 }
 
 const JOVIAN_COMBAT_LIMIT=52;
@@ -15447,7 +15537,7 @@ function jupiterQuestBreadcrumbs(q,goal){
 function jupiterQuestWaypoint(q,targets){
  const marker=$('#jupiter-waypoint'),route=q.route;
  if(P.dead||!targets.length||jupiterIntroActive()||jovianInputBlocked()||xrS){
-  marker.hidden=true;route.mesh.count=0;route.goal=null;route.key='';return;
+  marker.hidden=true;route.mesh.count=0;route.goal=null;route.points=[];route.key='';return;
  }
  const key=targets.map(node=>node.label).join('|'),position=targets[0];
  if(t0>=route.next||route.grid!==NAV.g||route.key!==key){
@@ -15589,7 +15679,7 @@ function jupiterQuestHud(q){
  case JP.CORE:detail='Recover the flight core in Quarantine';break;
  case JP.RETURN:detail=q.carrier===zMe()?'Bring the flight core to the Turbine Gallery':'Escort the flight core to the Turbine Gallery';break;
  case JP.CHAMBER:detail='Prepare your weapons and open the Storm Chamber';break;
- case JP.BOSS:detail='Use the Keyshooter on green keys';break;
+ case JP.BOSS:detail=q.shield>0?'Break the shield with the Keyshooter':'Damage the King Key with another weapon';break;
  case JP.ESCAPE:detail=!q.released?'Reach the Freight Intake pressure release':q.podRepaired?'Board the escape pod':'Repair the escape pod';break;
  case JP.LAUNCH:title='Escape pod away';break;
  }
@@ -15601,7 +15691,7 @@ function jupiterQuestHud(q){
  const targets=target?[q.relayPad.mesh.visible&&Math.hypot(P.x-q.relayPad.x,P.z-q.relayPad.z)>1.35?q.relayPad:q.nodes[target]]:stage===JP.LOGS?
   jupiterCrewLogs.filter((row,i)=>!(q.logs&(1<<i))).map(([id])=>q.nodes[id]):
   stage===JP.PROTOTYPE?missing.map(([id])=>q.nodes[id]):
-  stage===JP.BOSS&&q.boss?[{x:q.boss.x,y:q.boss.y,z:q.boss.z,label:jupiterQuestBossName,tall:true}]:[];
+  stage===JP.BOSS&&q.boss&&Math.hypot(P.x-q.boss.x,P.z-q.boss.z)>15?[{x:q.boss.x,y:q.boss.y,z:q.boss.z,label:jupiterQuestBossName,tall:true}]:[];
  jupiterQuestWaypoint(q,zq.directed?targets:[]);
  const gauge=$('#jovian-console-gauge'),tuning=!P.dead&&!q.cut&&!jupiterIntroActive()&&stage===JP.PROTOTYPE&&!!calibration&&
   Math.hypot(P.x-q.nodes[calibration[0]].x,P.z-q.nodes[calibration[0]].z)<3.65;
@@ -15623,7 +15713,7 @@ function jupiterQuestHud(q){
   node.beacon.visible=node.id===target||stage===JP.LOGS&&jupiterCrewLogs.some(([id],i)=>id===node.id&&!(q.logs&(1<<i)))||
    stage>=JP.LOGS&&stage<=JP.PROTOTYPE&&missing.some(([id])=>id===node.id)||
    stage===JP.BOSS&&node.id==='breaker';
-  const marked=node.beacon.visible;node.beacon.visible=marked&&zq.directed;
+  const marked=node.beacon.visible;node.beacon.visible=marked&&zq.directed&&Math.hypot(P.x-node.x,P.z-node.z)>3.1;
   if(node.beacon.visible){node.beacon.rotation.y=t0*2.1;node.beacon.position.y=(node.kind==='pod'?3.77:1.76)+.13*Math.sin(t0*3.5)}
   if(node.kind==='pod'){
    const {thrust}=node.group.userData,age=stage===JP.LAUNCH?JOVIAN_FLIGHT-q.launch:0;
@@ -16545,6 +16635,12 @@ function jovianDressDamagedPod(root){
   const panel=jovianBox(wires,copper,.78+side*.18,1.29,-1.09,.033,.45,.033);
   panel.rotation.set(.56,-.45,side*.52);
  }
+ for(const side of [-1,1]){
+  for(let i=0;i<5;i++){
+   const p=jovianBox(torn,black,side*(.66+i*.081),.59+i*.17,-1.106+.057*i,.15+.027*i,.24,.027);
+   p.rotation.set(-i*.11,side*(.26+i*.075),side*(.28+i*.19));
+  }
+ }
  const strip=jovianBox(root,led,.74,1.56,-1.005,.24,.026,.025);
  strip.rotation.y=-.60;
  root.userData.wear={torn,wires,repairPlate,strip};
@@ -16560,6 +16656,7 @@ function jovianPodWear(root,progress){
  wear.repairPlate.position.z=-.953-(1-seat)*.42;
  wear.repairPlate.rotation.z=(1-seat)*.54;
  wear.strip.visible=progress>.96;
+ root.userData.hatch.rotation.z=.22*(1-progress);
 }
 function jovianAnimatePodRepair(q,actor,age){
  const pod=q.nodes.pod.group,approach=eas(cl(age/.76,0,1)),rise=eas(cl((age-3.9)/.82,0,1));
@@ -16688,7 +16785,7 @@ function jovianKingShield(parent){
 }
 
 function jovianKingEyes(key){
- const eyes=new THREE.Group(),green=new THREE.MeshBasicMaterial({color:0xb8ff91,toneMapped:false}),
+ const eyes=new THREE.Group(),green=new THREE.MeshBasicMaterial({color:0x72ff52,toneMapped:false}),
   halo=new THREE.MeshBasicMaterial({color:0x53ff44,transparent:true,opacity:.38,depthWrite:false,blending:THREE.AdditiveBlending});
  for(const side of [-1,1]){
   eMk(eyes,EG.sph,halo,side*.138,.584,.181,.14,.13,.047);
