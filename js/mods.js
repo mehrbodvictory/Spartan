@@ -1241,7 +1241,7 @@ function modInstall(pack){
 if(window.SD_MOD_SESSION){
  const begin=startGame,defaultBots=BOTGUNS.slice(),defaultLadder=GG.lad.slice();
  startGame=function(){
-  resetLifeLoadouts();modRestoreLoadout();
+  modRestoreLoadout();
   const selected=sel.mode;
   const key=selected==='Zombies'?$('#mod-zplaylist').value:selected;
   modRules=practiceSession?{}:modPlaylists.get(key)||{};
