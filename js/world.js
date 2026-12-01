@@ -394,7 +394,8 @@ LX.upg=function(p,ph){p=p||{};const o={};for(const k in p)if(LX.OK.includes(k)&&
  const m=new THREE.MeshStandardMaterial(o);m.envMapIntensity=cam||LX.ctx=='gun'?1.3:LX.ctx=='char'?.55:.65;
  if(p.emissive!=null&&p.emissiveIntensity==null)m.emissiveIntensity=1.15;
  if(m.userData===undefined)m.userData={};return LX.patch(m,{macro:!!p.map&&!LX.ctx})};
-if(LX.pbr){const L0=THREE.MeshLambertMaterial;LX.Lambert0=L0;
+const nativeLambertMaterial=THREE.MeshLambertMaterial;
+if(LX.pbr){LX.Lambert0=nativeLambertMaterial;
  THREE.MeshLambertMaterial=function(p){return LX.upg(p,0)};THREE.MeshLambertMaterial.prototype=THREE.MeshStandardMaterial.prototype;
  THREE.MeshPhongMaterial=function(p){return LX.upg(p,1)};THREE.MeshPhongMaterial.prototype=THREE.MeshStandardMaterial.prototype}
 /* run fn with a material context so guns get metal, people get cloth and skin */
@@ -546,22 +547,23 @@ void main(){
  vec2 source=pixel.y<cut?pixel-.5:pixel-vec2(0.0,cut);
  gl_FragColor=vec4(bright(min(texture2D(tIn,source*uGrid).rgb,vec3(12.0))),1.0);
 }`;
-LX.GL.bloomFilter=`uniform sampler2D tIn;uniform vec2 uTexel;uniform float cut;
+const bloomFilter=`uniform sampler2D tIn;uniform vec2 uTexel;uniform float cut;
 vec3 tap(vec2 pixel){return texture2D(tIn,pixel*uTexel).rgb;}
-void main(){
+vec3 filterBloom(){
  vec2 pixel=floor(gl_FragCoord.xy);
  vec2 p=pixel+1.5;
  vec3 grid=tap(p+vec2(-.5,-.5))+tap(p+vec2(.5,-.5))+tap(p+vec2(-.5,.5))+tap(p+vec2(.5,.5));
  vec3 staggered=tap(pixel+vec2(1.0,cut+1.0));
- gl_FragColor=vec4(grid*.125+staggered*.5,1.0);
+ return grid*.125+staggered*.5;
 }`;
+LX.GL.bloomFilter=bloomFilter+'\nvoid main(){gl_FragColor=vec4(filterBloom(),1.0);}';
 LX.GL.up=`uniform sampler2D tLow;uniform sampler2D tHigh;uniform vec2 uTexel;uniform float uScatter;varying vec2 vUv;
 vec3 L(vec2 o){return texture2D(tLow,vUv+o*uTexel).rgb;}
 void main(){
  vec3 tent=(L(vec2(-0.5,0.5))+L(vec2(0.5,0.5))+L(vec2(-0.5,-0.5))+L(vec2(0.5,-0.5)))*0.25;
  gl_FragColor=vec4(texture2D(tHigh,vUv).rgb+tent*uScatter,1.0);
 }`;
-LX.GL.bloom=`uniform sampler2D tBloomPyramid;uniform float uMaxLevel;varying vec2 vUv;
+LX.GL.bloom=`uniform sampler2D tBloomPyramid;uniform float uMaxLevel;uniform float packedContact;varying vec2 vUv;
 vec3 pairLevels(float lod){
  float low=min(lod,uMaxLevel),high=min(lod+1.0,uMaxLevel);
  return textureLod(tBloomPyramid,vUv,mix(low,high,0.72/1.72)).rgb;
@@ -569,7 +571,8 @@ vec3 pairLevels(float lod){
 void main(){
  vec3 glow=pairLevels(0.0)*1.72+pairLevels(2.0)*0.891648;
  glow+=textureLod(tBloomPyramid,vUv,min(4.0,uMaxLevel)).rgb*0.268739;
- gl_FragColor=vec4(glow,1.0);
+ float contact=packedContact>.5?textureLod(tBloomPyramid,vUv,0.0).a:1.0;
+ gl_FragColor=vec4(glow,contact);
 }`;
 LX.GL.rays=`uniform highp sampler2D tDepth;uniform float maskSky;uniform sampler2D tScene;uniform vec2 uSun;uniform float uDens;uniform float uDecay;uniform float uThr;varying vec2 vUv;
 void main(){vec2 d=(uSun-vUv)*uDens/20.0;vec2 uv=vUv;float ill=1.0;vec3 acc=vec3(0.0);
@@ -577,7 +580,7 @@ for(int i=0;i<20;i++){uv+=d;if(maskSky>.5&&texture2D(tDepth,uv).r<.999995){ill*=
 gl_FragColor=vec4(acc,1.0);}`;
 // Screen-space ambient occlusion in view-space metres. Estimate the local tangent plane
 // from the nearer neighbour on each axis so silhouettes do not produce black outlines.
-LX.GL.contact=`uniform highp sampler2D tDepth;uniform vec4 depthProjection;
+const contactFilter=`uniform highp sampler2D tDepth;uniform vec4 depthProjection;
 uniform vec4 xyProjection;
 uniform vec2 pixel;uniform float focal;varying vec2 vUv;
 vec2 depthAt(ivec2 cell,ivec2 last){
@@ -590,13 +593,13 @@ vec3 positionAt(ivec2 cell,ivec2 last){
  vec2 ndc=(vec2(cell)+.5)*pixel*2.0-1.0;
  return vec3((ndc*xyProjection.xy+xyProjection.zw)*depth.y,depth.x);
 }
-void main(){
+float filterContact(){
  ivec2 size=textureSize(tDepth,0),last=size-ivec2(1);
  vec2 screen=vUv*vec2(size);
  ivec2 center=ivec2(screen);
  vec3 p=positionAt(center,last);
  vec3 dx=dFdx(p),dy=dFdy(p);
- if(-p.z>65.0){gl_FragColor=vec4(1.0);return;}
+ if(-p.z>65.0)return 1.0;
  // Adjacent fragments already have their view-space positions on smooth surfaces.
  // At silhouettes, choose the nearest one-sided gradient to avoid a dark outline.
  float edge=max(.025,-p.z*.003);
@@ -623,8 +626,11 @@ void main(){
   float distanceToSample=sqrt(distanceSquared);
   blocked+=max(0.0,dot(n,delta)/max(.012,distanceToSample)-.09)*(1.0-smoothstep(.09,1.1,distanceToSample));
  }
- gl_FragColor=vec4(vec3(clamp(1.0-blocked*.22,.47,1.0)),1.0);
+ return clamp(1.0-blocked*.22,.47,1.0);
 }`;
+LX.GL.contact=contactFilter+'\nvoid main(){gl_FragColor=vec4(vec3(filterContact()),1.0);}';
+LX.GL.bloomContact=bloomFilter+contactFilter+
+ '\nvoid main(){gl_FragColor=vec4(filterBloom(),floor(filterContact()*255.0+.5)/255.0);}';
 LX.GL.comp=`uniform sampler2D tContact;uniform float useContact;uniform sampler2D tScene;uniform sampler2D tBloom;uniform sampler2D tRays;uniform vec2 uRes;uniform float uTime;uniform float uExp;uniform float uBloom;uniform float uRay;uniform float uVig;uniform float uGrain;uniform float uCA;uniform float uSharp;uniform float uSpeed;uniform float uDmg;uniform float uHeal;uniform float uFlash;uniform float uPulse;uniform float uSat;uniform float uCon;
 uniform vec3 uRayCol;uniform vec3 uTintS;uniform vec3 uTintH;uniform vec3 uFlashCol;varying vec2 vUv;
 float h21(vec2 p){p=fract(p*vec2(233.34,851.73));p+=dot(p,p+23.45);return fract(p.x*p.y);}
@@ -649,8 +655,10 @@ if(uSpeed>0.002){
 col+=fringe;
 vec2 px=1.0/uRes;vec3 bl=(texture2D(tScene,uv+vec2(px.x,0.0)).rgb+texture2D(tScene,uv-vec2(px.x,0.0)).rgb+texture2D(tScene,uv+vec2(0.0,px.y)).rgb+texture2D(tScene,uv-vec2(0.0,px.y)).rgb)*0.25;
 col+=(col-bl)*uSharp;col=max(col,vec3(0.0));
-if(useContact>.5)col*=texture2D(tContact,uv).r;
-col+=texture2D(tBloom,uv).rgb*uBloom;if(uRay>0.0)col+=texture2D(tRays,uv).rgb*uRay*uRayCol;col+=uFlashCol*uFlash;col*=uExp;
+vec4 bloom=texture2D(tBloom,uv);
+if(useContact>1.5)col*=bloom.a;
+else if(useContact>.5)col*=texture2D(tContact,uv).r;
+col+=bloom.rgb*uBloom;if(uRay>0.0)col+=texture2D(tRays,uv).rgb*uRay*uRayCol;col+=uFlashCol*uFlash;col*=uExp;
 float l=dot(col,vec3(0.299,0.587,0.114));col=mix(vec3(l),col,uSat);col=(col-0.5)*uCon+0.5;col+=mix(uTintS,uTintH,smoothstep(0.1,0.9,l))*0.1;col=filmic(max(col,vec3(0.0)));
 float lh=dot(col,vec3(0.299,0.587,0.114));col=mix(col,vec3(lh),smoothstep(0.85,1.0,lh)*0.22);
 float vg=1.0-smoothstep(0.2,0.85,rr*1.15*(1.0+uPulse));col*=mix(1.0-uVig,1.0,vg);
@@ -667,10 +675,13 @@ LX.initPost=function(){if(LX.inited||typeof R=='undefined')return;LX.inited=true
   LX.mPrefilter=sh(LX.GL.down,{tIn:T(),uTexel:V2(),uThr:F(.8),uKnee:F(.45)},{PREFILTER:1});
   LX.mExtract=sh(LX.GL.bloomExtract,{tIn:T(),uGrid:V2(),cut:F(0),uThr:F(.8),uKnee:F(.45)});
   LX.mFilter=sh(LX.GL.bloomFilter,{tIn:T(),uTexel:V2(),cut:F(0)});
-  if(gl2)LX.mBloom=sh(LX.GL.bloom,{tBloomPyramid:T(),uMaxLevel:F(4)});
+  if(gl2)LX.mBloom=sh(LX.GL.bloom,{tBloomPyramid:T(),uMaxLevel:F(4),packedContact:F(0)});
   LX.mDown=sh(LX.GL.down,{tIn:T(),uTexel:V2()});LX.mUp=sh(LX.GL.up,{tLow:T(),tHigh:T(),uTexel:V2(),uScatter:F(.7)});
   LX.mRays=sh(LX.GL.rays,{tDepth:T(),maskSky:F(0),tScene:T(),uSun:V2(),uDens:F(.95),uDecay:F(.93),uThr:F(.7)});
-  if(gl2)LX.mContact=sh(LX.GL.contact,{tDepth:T(),depthProjection:{value:new THREE.Vector4()},xyProjection:{value:new THREE.Vector4()},pixel:V2(),focal:F(1)});
+  if(gl2){
+   LX.mContact=sh(LX.GL.contact,{tDepth:T(),depthProjection:{value:new THREE.Vector4()},xyProjection:{value:new THREE.Vector4()},pixel:V2(),focal:F(1)});
+   LX.mBloomContact=sh(LX.GL.bloomContact,{...LX.mFilter.uniforms,...LX.mContact.uniforms});
+  }
   LX.mComp=sh(LX.GL.comp,{tContact:T(),useContact:F(0),tScene:T(),tBloom:T(),tRays:T(),uRes:V2(),uTime:F(0),uExp:F(1),uBloom:F(.5),uRay:F(0),uVig:F(.3),uGrain:F(.03),uCA:F(.0015),uSharp:F(.22),uSpeed:F(0),uDmg:F(0),uHeal:F(0),uFlash:F(0),uPulse:F(0),uSat:F(1.1),uCon:F(1.05),uRayCol:V3(),uTintS:V3(),uTintH:V3(),uFlashCol:V3()});
   const triangle=new THREE.BufferGeometry();
   triangle.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
@@ -680,6 +691,7 @@ LX.initPost=function(){if(LX.inited||typeof R=='undefined')return;LX.inited=true
 LX.releasePostTargets=function(){
  for(const target of [LX.rtS,...(LX.rtD||[]),...(LX.rtU||[]),LX.rtR,LX.rtBloom,LX.rtContact,LX.rtExtract])target?.dispose();
  LX.rtS=LX.rtD=LX.rtU=LX.rtR=LX.rtBloom=LX.rtContact=LX.rtExtract=null;
+ LX.packedContact=false;
 };
 LX.mkRT=function(){try{const sz=new THREE.Vector2();R.getDrawingBufferSize(sz);const w=Math.max(2,sz.x),h=Math.max(2,sz.y);
   const target=(width,height,depth)=>{
@@ -692,11 +704,6 @@ LX.mkRT=function(){try{const sz=new THREE.Vector2();R.getDrawingBufferSize(sz);c
   };
   LX.releasePostTargets();
   LX.rtS=target(w,h,true);
-  if(LX.mContact&&!LX.contactFailed){
-   LX.rtS.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);
-   LX.rtContact=new THREE.WebGLRenderTarget(Math.max(2,w>>1),Math.max(2,h>>1),{
-    format:THREE.RedFormat,depthBuffer:false,stencilBuffer:false});
-  }
   LX.rtD=[];LX.rtU=[];
   let cw=Math.max(2,w>>1),ch=Math.max(2,h>>1);
   if(!LX.extractFailed&&LX.hdr&&cw>=64&&ch>=64&&ch*2+3<=R.capabilities.maxTextureSize){
@@ -719,6 +726,14 @@ LX.mkRT=function(){try{const sz=new THREE.Vector2();R.getDrawingBufferSize(sz);c
     cw=Math.max(2,cw>>1);ch=Math.max(2,ch>>1);
    }
   }
+  if(LX.mContact&&!LX.contactFailed){
+   LX.rtS.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);
+   // Both filters operate at the same resolution. Carry contact shading in
+   // the bloom alpha channel and preserve its original 8-bit quantization.
+   LX.packedContact=!!(LX.rtBloom&&LX.rtExtract&&!LX.packedContactFailed);
+   if(!LX.packedContact)LX.rtContact=new THREE.WebGLRenderTarget(Math.max(2,w>>1),Math.max(2,h>>1),{
+    format:THREE.RedFormat,depthBuffer:false,stencilBuffer:false});
+  }
   LX.rtR=target(Math.max(2,w>>2),Math.max(2,h>>2),false);LX.sw=w;LX.sh=h;
   LX.mComp.uniforms.uRes.value.set(sz.x,sz.y);LX.checkTargets=true
  }catch(e){LX.fail('targets',e)}};
@@ -737,14 +752,14 @@ LX.render=function(sc,cam){
  if(sc===S&&run&&mode==='Zombies')jupiterCullSwarm(zq?.jupiter?.quest?.swarm,cam);
  if(LX.postOn&&!LX.inited)LX.initPost();
  if(LX.active()&&!LX.rtS)LX.mkRT();
- if(!LX.active()){R.render(sc,cam);LX.frames++;if(LX.checkTargets||LX.frames==4||LX.frames%240==0)LX.verify();return}
+ if(!LX.active()){renderWorldColor(sc,cam);LX.frames++;if(LX.checkTargets||LX.frames==4||LX.frames%240==0)LX.verify();return}
  try{const U=LX.mComp.uniforms,fx=LX.fx,m=LX.mp||LX.FXD,qd=LX.renderPass;
   const sceneTarget=LX.rtS;
   R.setRenderTarget(sceneTarget);
   // Resolve depth with color when the contact pass samples it. The color-only fallback skips the depth blit.
   if(sceneTarget.isWebGLMultisampleRenderTarget&&!sceneTarget.depthTexture)sceneTarget.depthBuffer=false;
   try{
-   R.render(sc,cam);
+   renderWorldColor(sc,cam);
    // Three has resolved both sampled attachments. The next scene clears
    // these multisample renderbuffers, so the GPU need not retain their tiles.
    if(sceneTarget.isWebGLMultisampleRenderTarget){
@@ -752,8 +767,8 @@ LX.render=function(sc,cam){
     gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
    }
   }finally{sceneTarget.depthBuffer=true}
-  U.useContact.value=0;
-  if(LX.rtContact){
+  U.useContact.value=0;U.tContact.value=null;
+  if(sceneTarget.depthTexture){
    const contact=LX.mContact.uniforms;
    contact.tDepth.value=sceneTarget.depthTexture;
    const inv=cam.projectionMatrixInverse.elements;
@@ -761,19 +776,23 @@ LX.render=function(sc,cam){
    contact.xyProjection.value.set(inv[0],inv[5],inv[12],inv[13]);
    contact.focal.value=LX.sh*cam.projectionMatrix.elements[5]*.5;
    contact.pixel.value.set(1/LX.sw,1/LX.sh);
-   qd(LX.mContact,LX.rtContact);
-   U.tContact.value=LX.rtContact.texture;U.useContact.value=1;
+   if(LX.packedContact)U.useContact.value=2;
+   else {
+    qd(LX.mContact,LX.rtContact);
+    U.tContact.value=LX.rtContact.texture;U.useContact.value=1;
+   }
   }
   const pre=LX.mPrefilter.uniforms,D=LX.mDown.uniforms,Up=LX.mUp.uniforms,nd=LX.rtD.length;
   pre.tIn.value=LX.rtS.texture;pre.uTexel.value.set(1/LX.sw,1/LX.sh);pre.uThr.value=m.thr||.92;
   if(LX.rtExtract){
    const E=LX.mExtract.uniforms;E.tIn.value=pre.tIn.value;E.uThr.value=pre.uThr.value;
-   qd(LX.mExtract,LX.rtExtract);qd(LX.mFilter,LX.rtD[0]);
+   qd(LX.mExtract,LX.rtExtract);qd(LX.packedContact?LX.mBloomContact:LX.mFilter,LX.rtD[0]);
   }else qd(LX.mPrefilter,LX.rtD[0]);
   if(LX.rtBloom){
    const B=LX.mBloom.uniforms,pyramid=LX.rtD[0];
    B.tBloomPyramid.value=pyramid.texture;
    B.uMaxLevel.value=Math.min(4,Math.floor(Math.log2(Math.max(pyramid.width,pyramid.height))));
+   B.packedContact.value=Number(LX.packedContact);
    qd(LX.mBloom,LX.rtBloom);
   }else{
    for(let i=1;i<nd;i++){
@@ -783,7 +802,7 @@ LX.render=function(sc,cam){
   }
   /* sun shafts */
   let ray=0;if(m.ray>0&&typeof skyDir=='function'&&typeof C!='undefined'){const d=skyDir(),v=LX.sunV;v.set(C.position.x+d[0]*100,C.position.y+d[1]*100,C.position.z+d[2]*100);v.project(cam);
-   if(v.z<1){const e=1-Math.min(1,Math.max(0,(Math.max(Math.abs(v.x),Math.abs(v.y))-.8)/1.2));ray=m.ray*e;if(ray>0){const R_=LX.mRays.uniforms;R_.maskSky.value=LX.rtContact?1:0;R_.tDepth.value=sceneTarget.depthTexture||null;R_.uSun.value.set(v.x*.5+.5,v.y*.5+.5);R_.tScene.value=LX.rtS.texture;qd(LX.mRays,LX.rtR)}}}
+   if(v.z<1){const e=1-Math.min(1,Math.max(0,(Math.max(Math.abs(v.x),Math.abs(v.y))-.8)/1.2));ray=m.ray*e;if(ray>0){const R_=LX.mRays.uniforms;R_.maskSky.value=sceneTarget.depthTexture?1:0;R_.tDepth.value=sceneTarget.depthTexture||null;R_.uSun.value.set(v.x*.5+.5,v.y*.5+.5);R_.tScene.value=LX.rtS.texture;qd(LX.mRays,LX.rtR)}}}
   U.tScene.value=LX.rtS.texture;U.tBloom.value=(LX.rtBloom||LX.rtU[0]).texture;U.tRays.value=LX.rtR.texture;U.uTime.value=LX.U.time.value;
   U.uExp.value=m.ex*LX.bright;U.uBloom.value=m.bl*.5*(1+fx.boom*.9+fx.shot*.15);U.uRay.value=ray*(1+fx.flash*.5);U.uVig.value=m.vig+fx.dmg*.12;U.uGrain.value=(m.gr==null?.03:m.gr);
   const fringe=fx.ca*.012+fx.boom*.006+fx.dmg*.004;
@@ -795,6 +814,9 @@ LX.render=function(sc,cam){
 /* diagnostics: broken shader programs and GL errors switch the offending feature off instead of blanking the game */
 LX.verify=function(){try{const ps=(R.info&&R.info.programs)||[],bad=ps.filter(p=>p.diagnostics&&p.diagnostics.runnable===false);
   if(bad.length){
+   if(LX.packedContact&&R.properties.get(LX.mBloomContact).currentProgram?.diagnostics?.runnable===false){
+    LX.packedContactFailed=true;LX.mkRT();return;
+   }
    const terrain=mapG?.userData.terrainLayers;
    if(terrain&&R.properties.get(terrain.material).currentProgram?.diagnostics?.runnable===false){
     LX.terrainArrayFailed=true;releaseTerrainLayers(mapG,true);return;
@@ -1856,6 +1878,50 @@ R.setOpaqueSort((a,b)=>a.groupOrder-b.groupOrder||a.renderOrder-b.renderOrder||
  (run&&mode!=='Zombies'&&!window.SD_MOD_SESSION?Math.floor(a.z*4096)-Math.floor(b.z*4096):0)||
  a.material.id-b.material.id||a.z-b.z||a.id-b.id);
 var S=new THREE.Scene(),C=new THREE.PerspectiveCamera(78,innerWidth/innerHeight,.03,200);C.rotation.order='YXZ';S.add(C);S.updateMatrix();S.matrixAutoUpdate=false;
+const lowMaterials=new WeakMap(),lowTerrainMaps=new WeakMap(),weaponEyeSources=new WeakMap();
+const lambertFields=['map','alphaMap','lightMap','lightMapIntensity','aoMap','aoMapIntensity',
+ 'emissiveMap','wireframe','wireframeLinewidth','wireframeLinecap','wireframeLinejoin','skinning',
+ 'morphTargets','morphNormals'];
+function cacheLowMaterial(source,material){
+ lowMaterials.set(source,material);
+ function disposeLow(){
+  source.removeEventListener('dispose',disposeLow);
+  lowMaterials.delete(source);
+  material.dispose();
+ }
+ source.addEventListener('dispose',disposeLow);
+ return material;
+}
+function lowDrawMaterial(source){
+ let material=lowMaterials.get(source);
+ if(!material&&source.isMeshStandardMaterial&&!source.isMeshPhysicalMaterial){
+  const eyeSource=weaponEyeSources.get(source);
+  if(eyeSource)material=weaponEyeMaterial(lowDrawMaterial(eyeSource));
+  else{
+   material=new nativeLambertMaterial();
+   THREE.Material.prototype.copy.call(material,source);
+   for(const field of lambertFields)if(source[field]!==undefined)material[field]=source[field];
+   const maps=lowTerrainMaps.get(source);
+   if(maps){
+    material.customProgramCacheKey=()=> 'low-terrain-layers';
+    material.onBeforeCompile=shader=>terrainColorShader(shader,maps);
+   }
+  }
+  // Share colors so live tint and hit flashes update both quality levels.
+  material.color=source.color;
+  material.emissive=source.emissive;
+  cacheLowMaterial(source,material);
+ }
+ if(!material)return source;
+ material.opacity=source.opacity;
+ if(material.isMeshLambertMaterial)material.emissiveIntensity=source.emissiveIntensity;
+ return material;
+}
+const drawWorldBuffer=R.renderBufferDirect;
+function drawLowWorldBuffer(camera,scene,geometry,material,object,group){
+ if(scene===S)material=lowDrawMaterial(material);
+ drawWorldBuffer.call(this,camera,scene,geometry,material,object,group);
+}
 var hemi=new THREE.HemisphereLight(0xffffff,0x445566,.85);S.add(hemi);var sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(30,50,20);S.add(sun);
 addEventListener('resize',()=>{
  R.setSize(innerWidth,innerHeight);
@@ -2472,6 +2538,7 @@ function weaponEyeMaterial(source){
     }`);
  };
  weaponEyeMaterials.set(source,material);
+ weaponEyeSources.set(material,source);
  return material;
 }
 function prepareWeaponEyeClearance(model){
@@ -7543,24 +7610,142 @@ function operatorViewGear(id,side,part,length){
    Visual-only extras (map._v and map.deco) are [x,z,w,d,h,y0,colour,shape,texture] with shape b box, e glow box, g glass box, s sphere, c cylinder, k cone. ---------- */
 var gfxQ=LX.q,skyM=null,gfxL=[],gt_=0;
 R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
+const occlusionCell=8,hiddenWorldMeshes=[];
+const visibilityActorBox=new THREE.Box3(),visibilityMeshBox=new THREE.Box3();
+const visibilityRayBounds={lo:[0,0,0],hi:[0,0,0]},visibilitySpritePoint=V(),visibilitySpriteOrigin=V();
 function installTerrainShadowRender(){
  const shadowMap=R.shadowMap,render=shadowMap.render;
  shadowMap.render=function(lights,scene,camera){
   const terrain=scene===S&&mapG?.userData.terrainShadowCasters;
-  if(!terrain||!lights.length||!shadowMap.enabled||!shadowMap.autoUpdate&&!shadowMap.needsUpdate){
+  if(scene!==S||!lights.length||!shadowMap.enabled||!shadowMap.autoUpdate&&!shadowMap.needsUpdate){
    return render.call(shadowMap,lights,scene,camera);
   }
-  terrain.visible=true;
-  try{return render.call(shadowMap,lights,scene,camera)}finally{terrain.visible=false}
+  if(terrain)terrain.visible=true;
+  for(const mesh of hiddenWorldMeshes)mesh.visible=true;
+  try{return render.call(shadowMap,lights,scene,camera)}finally{
+   if(terrain)terrain.visible=false;
+   for(const mesh of hiddenWorldMeshes)mesh.visible=false;
+  }
  };
 }
 installTerrainShadowRender();
 R.domElement.addEventListener('webglcontextrestored',installTerrainShadowRender);
+function indexRenderOccluders(list,meshes){
+ const cells=new Map();
+ for(const [x,z,w,d,h,y=0,,kind] of list){
+  if(w<=0||d<=0||h-y<=0||kind&&!TS[kind])continue;
+  if(Number(w>1.4)+Number(d>1.4)+Number(h-y>1.4)<2)continue;
+  const box={lo:[x-w*.5,y,z-d*.5],hi:[x+w*.5,h,z+d*.5]};
+  for(let i=Math.floor((box.lo[0]-6)/occlusionCell);i<=Math.floor((box.hi[0]+6)/occlusionCell);i++){
+   for(let j=Math.floor((box.lo[2]-6)/occlusionCell);j<=Math.floor((box.hi[2]+6)/occlusionCell);j++){
+    const key=i+','+j;
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(box);
+   }
+  }
+ }
+ const candidates=meshes.filter(mesh=>!mesh.material.userData.lxFl?.sway).map(mesh=>{
+  const bounds=mesh.geometry.boundingBox;
+  return {mesh,lo:bounds.min.clone().add(mesh.position).toArray(),hi:bounds.max.clone().add(mesh.position).toArray()};
+ });
+ return {cells,candidates,eye:V(Infinity,Infinity,Infinity),origin:[],faces:[],covered:[]};
+}
+function coveredBySolidFace(bounds,face,eye){
+ const {axis,sign,distance,across,up,box}=face;
+ const nearest=(sign>0?bounds.lo[axis]-eye[axis]:eye[axis]-bounds.hi[axis]);
+ if(nearest<=distance+.02)return false;
+ const farthest=(sign>0?bounds.hi[axis]-eye[axis]:eye[axis]-bounds.lo[axis]);
+ const near=distance/nearest,far=distance/farthest;
+ // Bound the rays from the eye to every point in the candidate AABB.
+ // The whole ray bundle must cross inside a single opaque face.
+ for(const side of [across,up]){
+  const from=bounds.lo[side]-eye[side],to=bounds.hi[side]-eye[side];
+  const low=eye[side]+from*(from<0?near:far),high=eye[side]+to*(to>0?near:far);
+  if(low<=box.lo[side]+.025||high>=box.hi[side]-.025)return false;
+ }
+ return true;
+}
+function updateRenderOcclusion(cache,point){
+ if(cache.eye.equals(point))return;
+ cache.eye.copy(point);cache.covered.length=0;
+ const eye=point.toArray(cache.origin),key=Math.floor(point.x/occlusionCell)+','+Math.floor(point.z/occlusionCell);
+ const faces=cache.faces;faces.length=0;
+ for(const box of cache.cells.get(key)||[]){
+  for(let axis=0;axis<3;axis++){
+   const sign=eye[axis]<box.lo[axis]?1:eye[axis]>box.hi[axis]?-1:0;
+   if(!sign)continue;
+   const distance=sign>0?box.lo[axis]-eye[axis]:eye[axis]-box.hi[axis];
+   if(distance<.25||distance>6)continue;
+   const across=(axis+1)%3,up=(axis+2)%3;
+   if(box.hi[across]-box.lo[across]<1.4||box.hi[up]-box.lo[up]<1.4)continue;
+   if(eye[across]<box.lo[across]-distance||eye[across]>box.hi[across]+distance||
+      eye[up]<box.lo[up]-distance||eye[up]>box.hi[up]+distance)continue;
+   faces.push({axis,sign,distance,across,up,box});
+  }
+ }
+ faces.sort((a,b)=>a.distance-b.distance);
+ faces.length=Math.min(12,faces.length);
+ if(!faces.length)return;
+ for(const bounds of cache.candidates)if(faces.some(face=>coveredBySolidFace(bounds,face,eye)))cache.covered.push(bounds.mesh);
+}
+function actorBehindCover(actor,{faces,origin}){
+ const root=actor.m,bounds=visibilityRayBounds,{lo,hi}=bounds;
+ root.position.toArray(lo);root.position.toArray(hi);lo[1]+=.7;hi[1]+=1.5;
+ if(!faces.some(face=>coveredBySolidFace(bounds,face,origin)))return false;
+ // Check the current rendered pose, including held weapons and nameplates.
+ // The torso test above only limits which actors need this exact bound.
+ let unsafe=false;
+ visibilityActorBox.makeEmpty();
+ root.updateWorldMatrix(true,true);
+ root.traverseVisible(node=>{
+  if(!node.geometry||unsafe)return;
+  if(node.isSkinnedMesh||node.isInstancedMesh||node.morphTargetInfluences||Array.isArray(node.material)||
+     node.material?.depthTest===false||node.material?.isShaderMaterial||node.material?.userData.lxFl?.sway){
+   unsafe=true;return;
+  }
+  if(node.isSprite){
+   if(!node.material.sizeAttenuation){unsafe=true;return}
+   const m=node.matrixWorld.elements;
+   const width=Math.hypot(m[0],m[1],m[2]),height=Math.hypot(m[4],m[5],m[6]);
+   const angle=node.material.rotation,cos=Math.cos(angle),sin=Math.sin(angle);
+   visibilitySpriteOrigin.set(m[12],m[13],m[14]);visibilityMeshBox.makeEmpty();
+   for(let i=0;i<4;i++){
+    const x=((i&1)-node.center.x)*width,y=((i>>1)-node.center.y)*height;
+    visibilitySpritePoint.set(x*cos-y*sin,x*sin+y*cos,0).applyQuaternion(C.quaternion).add(visibilitySpriteOrigin);
+    visibilityMeshBox.expandByPoint(visibilitySpritePoint);
+   }
+  }else{
+   if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+   visibilityMeshBox.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld);
+  }
+  visibilityActorBox.union(visibilityMeshBox);
+ });
+ if(unsafe||visibilityActorBox.isEmpty())return false;
+ visibilityActorBox.min.toArray(lo);visibilityActorBox.max.toArray(hi);
+ return faces.some(face=>coveredBySolidFace(bounds,face,origin));
+}
+function renderWorldColor(scene,camera,view=camera){
+ const cache=scene===S&&view===C&&run&&multiplayerMovement()&&mapG?.userData.renderOcclusion;
+ if(!cache)return R.render(scene,camera);
+ updateRenderOcclusion(cache,C.position);
+ for(const mesh of cache.covered)if(mesh.visible){
+  mesh.visible=false;hiddenWorldMeshes.push(mesh);
+ }
+ if(cache.faces.length)for(const actor of bots)if(actor.m.visible&&actorBehindCover(actor,cache)){
+  actor.m.visible=false;hiddenWorldMeshes.push(actor.m);
+ }
+ try{R.render(scene,camera)}finally{
+  for(const mesh of hiddenWorldMeshes)mesh.visible=true;
+  hiddenWorldMeshes.length=0;
+ }
+}
 const SHS=2048;
 sun.shadow.mapSize.set(SHS,SHS);{const k=sun.shadow.camera;k.left=k.bottom=-46;k.right=k.top=46;k.near=1;k.far=150}sun.shadow.bias=-.0004;sun.shadow.normalBias=.04;S.add(sun.target);
 function setGfx(q){gfxQ=q;LX.setQuality(q);sun.castShadow=q!='low';sun.shadow.radius=q==='high'?2.25:1;
+ R.renderBufferDirect=q==='low'&&LX.pbr&&!window.SD_MOD_SESSION?drawLowWorldBuffer:drawWorldBuffer;
  sun.shadow.needsUpdate=true;
  const rig=typeof mapG!=='undefined'&&mapG?.userData.jovianLamps;
+ if(mapG?.userData.arenaLighting)setArenaLightIntensity(mapG.userData.arenaLighting);
  if(rig)for(const [i,lamp] of rig.lamps.entries()){lamp.light.visible=q==='high';lamp.light.castShadow=i===0&&q==='high'}
 }setGfx(gfxQ);
 /* the shadow texel in world units (used to keep shadow edges from shimmering) */
@@ -7611,11 +7796,19 @@ function terrainTextureArray(textures){
  array.generateMipmaps=true;array.needsUpdate=true;
  return array;
 }
+function terrainColorShader(shader,maps){
+ shader.uniforms.terrainMaps={value:maps};
+ shader.vertexShader='attribute vec3 terrainLayer;\nvarying vec3 vTerrainLayer;\n'+
+  shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainLayer=terrainLayer;');
+ shader.fragmentShader='uniform highp sampler2DArray terrainMaps;\nvarying vec3 vTerrainLayer;\n'+shader.fragmentShader
+  .replace('#include <map_fragment>',THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )','texture( terrainMaps, vec3(vUv,vTerrainLayer.x) )'));
+}
 function batchTerrainSurfaces(batches,root){
  // Preserve sector culling while putting each source surface's unchanged
- // color, normal, and roughness textures in GPU-addressable layers.
+ // texture data in GPU-addressable layers.
+ const pbr=LX.pbr;
  const sectors=new Map();
- for(const batch of batches)if(batch.sector&&batch.mat.normalMap){
+ for(const batch of batches)if(batch.sector&&batch.mat.map&&(!pbr||batch.mat.normalMap)){
   if(!sectors.has(batch.sector))sectors.set(batch.sector,[]);
   sectors.get(batch.sector).push(batch);
  }
@@ -7623,20 +7816,25 @@ function batchTerrainSurfaces(batches,root){
  if(!groups.length)return batches;
  const kinds=[...new Map(groups.flat().map(batch=>[batch.kind,batch.mat]))];
  const base=kinds[0][1];
- if(kinds.some(([,m])=>[m.map,m.normalMap].some(t=>!t?.image||t.image.width!==base.map.image.width||t.image.height!==base.map.image.height)))return batches;
+ const matchingSize=t=>t.image?.width===base.map.image.width&&t.image.height===base.map.image.height;
+ if(kinds.some(([,m])=>!matchingSize(m.map)||pbr&&!matchingSize(m.normalMap)))return batches;
  const maps=terrainTextureArray(kinds.map(([,m])=>m.map));
- const normals=terrainTextureArray(kinds.map(([,m])=>m.normalMap));
+ const normals=pbr?terrainTextureArray(kinds.map(([,m])=>m.normalMap)):null;
  const layers=new Map(kinds.map(([kind],layer)=>[kind,layer]));
- const material=LX.patch(base.clone(),base.userData.lxFl),compile=material.onBeforeCompile;
- material.vertexTangents=true;
- material.customProgramCacheKey=()=> 'terrain-layers'+(LX.patchOff?'-basic':'');
+ const material=base.clone();
+ if(pbr){
+  LX.patch(material,base.userData.lxFl);
+  lowTerrainMaps.set(material,maps);
+  material.vertexTangents=true;
+ }
+ const compile=material.onBeforeCompile;
+ material.customProgramCacheKey=()=>pbr?'terrain-layers'+(LX.patchOff?'-basic':''):'low-terrain-layers';
  material.onBeforeCompile=function(shader,renderer){
   compile.call(this,shader,renderer);
-  shader.uniforms.terrainMaps={value:maps};shader.uniforms.terrainNormals={value:normals};
-  shader.vertexShader='attribute vec3 terrainLayer;\nvarying vec3 vTerrainLayer;\n'+
-   shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainLayer=terrainLayer;');
-  shader.fragmentShader='uniform highp sampler2DArray terrainMaps;\nuniform highp sampler2DArray terrainNormals;\nvarying vec3 vTerrainLayer;\n'+shader.fragmentShader
-   .replace('#include <map_fragment>',THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )','texture( terrainMaps, vec3(vUv,vTerrainLayer.x) )'))
+  terrainColorShader(shader,maps);
+  if(!normals)return;
+  shader.uniforms.terrainNormals={value:normals};
+  shader.fragmentShader='uniform highp sampler2DArray terrainNormals;\n'+shader.fragmentShader
    .replace('#include <metalnessmap_fragment>',THREE.ShaderChunk.metalnessmap_fragment.replace('= metalness;','= vTerrainLayer.y;'))
    .replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps)
    .replace(/texture2D\(\s*normalMap\s*,\s*vUv\s*\)/g,'texture( terrainNormals, vec3(vUv,vTerrainLayer.x) )')
@@ -7649,17 +7847,17 @@ function batchTerrainSurfaces(batches,root){
   for(const a of group){
    used.add(a);
    const offset=p.length/3,layer=layers.get(a.kind);
-   ranges.push([i.length,a.i.length,materials.length]);materials.push(terrainTangentMaterial(a.mat));
+   ranges.push([i.length,a.i.length,materials.length]);materials.push(pbr?terrainTangentMaterial(a.mat):a.mat);
    for(const value of a.p)p.push(value);
    for(const value of a.n)n.push(value);
    for(const value of a.u)u.push(value);
    for(const value of a.c)c.push(value);
    for(const index of a.i)i.push(index+offset);
-   for(let v=0;v<a.p.length;v+=3)params.push(layer,a.mat.metalness,a.mat.normalScale.x);
+   for(let v=0;v<a.p.length;v+=3)params.push(layer,a.mat.metalness??0,a.mat.normalScale?.x??1);
   }
   merged.push({mat:material,p,n,u,i,c,params,ranges,materials});
  }
- root.userData.terrainLayers={material,textures:[maps,normals],meshes:[]};
+ root.userData.terrainLayers={material,textures:normals?[maps,normals]:[maps],meshes:[]};
  LX.checkTargets=true;
  return [...batches.filter(batch=>!used.has(batch)),...merged];
 }
@@ -7756,9 +7954,15 @@ function gfxDispose(g){try{releaseTerrainLayers(g);g.traverse(o=>{if(o.isInstanc
  if(o.isSpotLight&&o.shadow.map)o.shadow.map.dispose();
  const m=o.material;if(m&&o.userData.mapResources){for(const resource of o.userData.mapResources)resource.dispose();m.dispose()}});}catch(e){}}
 /* build everything visible for a map: ground, sky, merged textured boxes, extras, lights */
+function setArenaLightIntensity(M){
+ const pbr=LX.pbr&&gfxQ!=='low';
+ hemi.intensity=(M.hemi||.85)*(pbr?.55:1);
+ sun.intensity=(M.sunI==null?.7:M.sunI)*(pbr?1.2:1);
+}
 function gfxMap(M,list){
  LX.setMap(sel.map);
- hemi.intensity=(M.hemi||.85)*(LX.pbr?.55:1);hemi.color.setHex(M.hemiC||0xffffff);hemi.groundColor.setHex(M.hemiG||0x445566);sun.intensity=(M.sunI==null?.7:M.sunI)*(LX.pbr?1.2:1);sun.color.setHex(M.sunC||0xffffff);
+ mapG.userData.arenaLighting=M;
+ setArenaLightIntensity(M);hemi.color.setHex(M.hemiC||0xffffff);hemi.groundColor.setHex(M.hemiG||0x445566);sun.color.setHex(M.sunC||0xffffff);
  gfxMapGeometry(M,list,mapG,sel.map,!M.zm&&!window.SD_MOD_SESSION&&!M.modMapPatch);
  gfxSky(M);
  gfxL=[];for(const[x,y,z,col,I,dist]of M.lights||[]){const l=new THREE.PointLight(col,I,dist);l.position.set(x,y,z);mapG.add(l);gfxL.push({l,b:I,p:Math.random()*6})}
@@ -7823,7 +8027,7 @@ function gfxMapGeometry(M,list,root,mapName,batchShadows=false){
  if(!M.open)for(const[x,z,w,d]of[[0,-H-1,2*H+4,2],[0,H+1,2*H+4,2],[-H-1,0,2,2*H],[H+1,0,2,2*H]])addBox(acc('brick',M.bc),x,5,z,w,10,d,TS.brick,0);
  const terrainCasters=new Map();
  const batches=[...accs.values()];
- const layered=batchShadows&&LX.pbr&&R.capabilities.isWebGL2&&!LX.terrainArrayFailed;
+ const layered=batchShadows&&R.capabilities.isWebGL2&&!LX.terrainArrayFailed;
  for(const a of layered?batchTerrainSurfaces(batches,root):batches){
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(a.p,3));
@@ -7879,6 +8083,7 @@ function gfxMapGeometry(M,list,root,mapName,batchShadows=false){
   mesh.geometry.translate(-center.x,-center.y,-center.z);
   mesh.position.copy(center);
  }
+ if(terrainCasters.size)root.userData.renderOcclusion=indexRenderOccluders(list,[...terrainCasters.values()].flat());
  // World geometry is immutable between map builds.
  for(const mesh of root.children)if(mesh.isMesh){
   mesh.updateMatrix();mesh.matrixAutoUpdate=false;
@@ -8091,8 +8296,9 @@ function makeMapSky(M,name,refreshEnvironment=false){const W=1024,Hh=512,c=docum
   sil('#05070c',ridge(26,.02,.05,3));for(let i=0;i<40;i++){const x=rnd()*W,h=14+rnd()*30;g.fillStyle='#05070c';g.beginPath();g.moveTo(x-3,hy);g.lineTo(x,hy-h);g.lineTo(x+3,hy);g.fill()}
   for(let i=0;i<9;i++){const bx=rnd()*W,by=hy*(.3+rnd()*.5);g.strokeStyle='rgba(5,5,10,.9)';g.lineWidth=2;g.beginPath();g.moveTo(bx-8,by+2);g.quadraticCurveTo(bx-3,by-6,bx,by);g.quadraticCurveTo(bx+3,by-6,bx+8,by+2);g.stroke()}haze('rgba(40,50,80,A)',50,.6)}
  const tex=new THREE.CanvasTexture(c);tex.anisotropy=4;
- const material=LX.pbr?LX.skyMat(LX.FX[name]||LX.FXD,sdir,tex):
-  new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,fog:false,depthWrite:false});
+ const basic=new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,fog:false,depthWrite:false});
+ const material=LX.pbr?LX.skyMat(LX.FX[name]||LX.FXD,sdir,tex):basic;
+ if(material!==basic)cacheLowMaterial(material,basic);
  const sky=new THREE.Mesh(new THREE.SphereGeometry(180,48,24),material);
  // Draw the sky after opaque geometry so depth rejects covered sky pixels.
  sky.renderOrder=100;sky.frustumCulled=false;sky.userData.mapResources=[tex];

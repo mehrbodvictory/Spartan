@@ -2624,7 +2624,9 @@ function renderOpticFeed(scene,camera){
  zoom.aspect=surface.optic.radius/surface.halfHeight;zoom.updateProjectionMatrix();
  const previous=R.getRenderTarget(),shadows=R.shadowMap.autoUpdate,rigVisible=viewRig.visible;
  viewRig.visible=false;R.shadowMap.autoUpdate=false;
- try{R.setRenderTarget(target);R.render(S,zoom)}
+ // The scope camera shares the player's origin and orientation, so the same
+ // solid cover also blocks geometry in the magnified view.
+ try{R.setRenderTarget(target);renderWorldColor(S,zoom,C)}
  finally{R.setRenderTarget(previous);R.shadowMap.autoUpdate=shadows;viewRig.visible=rigVisible}
  surface.live.material=opticFeed.material;surface.live.visible=true;
  opticFeed.distance=depth;
