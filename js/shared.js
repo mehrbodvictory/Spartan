@@ -286,7 +286,7 @@ const StormfrontData = (() => {
   const catalog=copy(content),ids=new Set();
   if(packs.length>12)throw Error('Stormfront can enable up to 12 content packs.');
   for(const pack of packs){
-   if(!isObject(pack)||pack.format!=='spartan-drill-mod'||![2,3].includes(pack.version)||
+   if(!isObject(pack)||pack.format!=='spartan-drill-mod'||![2,3,4].includes(pack.version)||
     typeof pack.id!=='string'||!modID.test(pack.id)||ids.has(pack.id)||!valid(pack.name,'text')||
     !isObject(pack.stormfront)||Object.keys(pack.stormfront).some(k=>!Object.hasOwn(logic,k)))
     throw Error('The Stormfront section needs a unique Spartan Drill mod ID and valid content sections.');
@@ -294,7 +294,7 @@ const StormfrontData = (() => {
    let count=0;
    for(const [section,fields] of Object.entries(logic)){
     const entries=Object.hasOwn(pack.stormfront,section)?pack.stormfront[section]:[];
-    if(!Array.isArray(entries)||entries.length>32)throw Error('Invalid '+section+' list (up to 32 entries).');
+    if(!Array.isArray(entries)||pack.version<4&&entries.length>32)throw Error('Invalid '+section+' list.');
     count+=entries.length;
     for(const entry of entries){
      if(!isObject(entry)||typeof entry.id!=='string'||!modID.test(entry.id)||content[section][entry.id]||

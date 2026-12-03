@@ -32,6 +32,21 @@ body.aiming-airstrike #cx,body.aiming-airstrike #notes,body.aiming-airstrike #mo
 #mp-elimination .elimination-art:empty{display:none}
 #mp-elimination .idr-badge{width:48px;height:100%;padding:4px}
 #mp-elimination .elimination-banner{position:relative;isolation:isolate;flex:1;overflow:hidden;background:linear-gradient(104deg,#17232d,var(--idr-shade));border:1px solid var(--idr-ink)}
+#mp-elimination.leaving .elimination-card{animation:elimination-out 200ms ease-in both}
+@keyframes elimination-out{
+ 25%{transform:scale(1.045);opacity:1}
+ to{transform:translateY(-9px) scale(.91);opacity:0}
+}
+@keyframes kc-xp-pickup{
+ from{transform:translateY(3px);opacity:0}
+ 10%,72%{transform:none;opacity:1}
+ to{opacity:0}
+}
+@media(prefers-reduced-motion:reduce){
+ #mp-elimination.leaving .elimination-card{animation-name:combat-cue-fade}
+}
+@keyframes combat-cue-fade{to{opacity:0}}
+@keyframes kc-xp-fade{from,to{opacity:0}10%,72%{opacity:1}}
 #mp-reload-progress{position:absolute;right:18px;bottom:12px;width:110px;height:3px;background:#384c57;}
 #mp-reload-progress i{display:block;height:100%;background:#e8b36f;}
 #breach-hud[hidden]{display:none}
@@ -78,17 +93,10 @@ body.aiming-airstrike #cx,body.aiming-airstrike #notes,body.aiming-airstrike #mo
 .setup-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .practice-range #kst,.practice-range #hint{display:none}
 #practice-reset[hidden]{display:none}
-.sound-captions[hidden]{display:none}
-.sound-captions{position:absolute;left:50%;bottom:clamp(80px,17vh,144px);transform:translateX(-50%);width:max-content;max-width:72vw;display:grid;justify-items:center;gap:4px;text-align:center}
-.sound-captions>div{padding:4px 10px;border:1px solid #92aebc75;border-radius:4px;background:#101a21ee;color:#fff;font:650 13px/1.35 system-ui}
-.sound-captions span{margin-left:8px;color:#c3e9f2;font-weight:500}
-.touch .sound-captions{bottom:max(40px,10vh);max-width:42vw}
 #p-set .audio-control,#pause .audio-control{display:grid;grid-template-columns:minmax(0,1fr) 5ch;gap:4px 8px;align-items:center}
 .audio-control>span{grid-column:1/-1}
 #p-set .audio-control input,#pause .audio-control input{margin:0;accent-color:var(--accent,#ffb454)}
 .audio-control output{text-align:right;font-variant-numeric:tabular-nums}
-.audio-checkbox>span{grid-column:1}
-.audio-checkbox input{width:19px;height:19px;justify-self:end}
 .aim-option output{min-width:3.5ch;text-align:right;color:var(--muted)}
 [data-aim-option=color]{width:48px;height:32px;padding:2px;cursor:pointer}
 .peer-controls{display:flex;align-items:center;gap:10px;justify-content:space-between}
@@ -1990,6 +1998,7 @@ body.quarry-underwater #hud::before{
 #mods-drop{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:16px;margin-top:20px;padding:20px;border:1px dashed #81949f;background:#1a2730}
 #mods-drop.dragging{border-color:#ffd24a;background:#313426}
 #mods-status{min-height:1.4em;margin:10px 0;color:#ffd56f!important;overflow-wrap:anywhere}
+.party-mod-frame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:12000;background:#111920}
 #mods-library{display:grid;gap:10px;margin-top:14px}
 #mods-library article{padding:14px;border:1px solid #3b4d57;background:#19262e}
 #mods-library article header{justify-content:flex-end;flex-wrap:wrap;gap:6px}
@@ -2004,15 +2013,12 @@ body.quarry-underwater #hud::before{
 body.mod-session #menu main{display:flex;flex-direction:column}
 body.mod-session #menu .pn{height:auto;min-height:0;flex:1}
 #menu .mod-active-status{margin:7px max(var(--gutter),calc((100% - 1472px)/2)) 0}
-body.mod-session :is(.party-open,#hsw,[data-panel="priv"],[data-p="priv"],[data-lobby="priv"],#prest){display:none!important}
+body.mod-session :is(.party-open,[data-panel="priv"],[data-p="priv"],[data-lobby="priv"],#prest),body.mod-session:not(.mod-campaign) #hsw,body.script-mod-session .mods-open{display:none!important}
 #mod-zops:not([hidden]){display:grid;gap:4px;justify-items:start;margin:0 0 12px;font-size:.82rem}
 #mod-zplaylist{color:#eef4f5;background:#172a35;border:1px solid #526b76;padding:8px 10px;max-width:100%}
 
 #mods-panel footer{align-items:center}
 
-.mod-play[hidden]{display:none!important}
-#menu .mod-play{align-self:flex-start;margin:4px var(--gutter)}
-#home .mod-play{margin:0 0 12px}
 
 /* Stormfront standalone UI. */
 .sf-page {
@@ -3551,7 +3557,23 @@ body.jovian-station #hud #match-radar{
 #hud #mouse-capture-hint,#hud #streak-lock{
  background:none;border:0;box-shadow:none;color:var(--hud-ink);text-shadow:var(--hud-shadow);padding:4px 6px;
 }
+#hud #streak-lock[data-state=tracking]{color:#ffd88e}
+#hud #streak-lock[data-state=locked]{color:#b2fbe4}
 #hud #mouse-capture-hint{border-bottom:1px solid var(--hud-accent)}
+#hud #kc-xp{
+ position:absolute;left:50%;bottom:calc(50% + clamp(18px,3.7vh,30px));
+ transform:translateX(-50%);z-index:3;
+}
+#hud .kc-xp-line{
+ display:flex;align-items:baseline;gap:.55em;white-space:nowrap;
+ color:var(--hud-ink);text-shadow:var(--hud-shadow);
+ font:720 clamp(10px,1.65vh,12px)/1.25 var(--hud-ui);
+ animation:kc-xp-pickup 1150ms ease-out both;
+}
+#hud .kc-xp-line b{color:var(--hud-accent);font-weight:800;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){
+ #hud .kc-xp-line{animation-name:kc-xp-fade}
+}
 #hud #mp-elimination{top:64%}
 #hud #mp-elimination .elimination-card{gap:3px}
 #hud #mp-elimination strong,#hud #mp-elimination:not(.has-identity) strong{
@@ -3601,9 +3623,6 @@ body.zom #hud #zh{
 }
 #hud #notes .nt.card{align-items:center;text-align:center}
 #hud #notes .nt.card em{color:var(--hud-muted);font:650 11px/1.25 var(--hud-ui)}
-#hud #sound-captions>div{
- border:0;background:none;border-radius:0;padding:2px 4px;text-shadow:var(--hud-shadow);
-}
 #hud #zmain{background:none;text-shadow:var(--hud-shadow)}
 @media(max-width:760px),(max-height:540px){
  #hud #hint{display:none}

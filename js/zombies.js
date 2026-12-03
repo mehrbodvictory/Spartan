@@ -10894,7 +10894,7 @@ function wxBolt(){if(WX.bolt){mapG.remove(WX.bolt);WX.bolt.geometry.dispose();WX
  run_(x,95,z,0,16,9);for(let f=0;f<2;f++){const k=30+Math.random()*40;run_(bx+(Math.random()-.5)*12,k,bz+(Math.random()-.5)*12,k-30-Math.random()*20,6,10)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pts),3));
  const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xdce8ff,transparent:true,opacity:1,fog:false,depthWrite:false}));l.frustumCulled=false;l.renderOrder=5;mapG.add(l);WX.bolt=l;WX.bt=.2;return d}
-function wxThunder(delay,dist){setTimeout(()=>{try{if(!run||!WX.on)return;arenaSoundCaption('Thunder');if(!vol)return;ac=ac||new AudioContext();const c=ac,len=3.2,n=c.sampleRate*len,b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);let l=0;
+function wxThunder(delay,dist){setTimeout(()=>{try{if(!run||!WX.on)return;if(!vol)return;ac=ac||new AudioContext();const c=ac,len=3.2,n=c.sampleRate*len,b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);let l=0;
   for(let i=0;i<n;i++){l=l*.985+(Math.random()*2-1)*.06;const t=i/n,env=Math.pow(1-t,1.6)*(.6+.4*Math.sin(t*38+Math.sin(t*9)*3));a[i]=l*env*5}
   const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();s.buffer=b;f.type='lowpass';f.frequency.setValueAtTime(260,c.currentTime);f.frequency.exponentialRampToValueAtTime(70,c.currentTime+len);f.Q.value=.7;
   const gv=Math.min(.12,.1*(1-Math.min(.8,dist/160)));g.gain.setValueAtTime(.0001,c.currentTime);g.gain.linearRampToValueAtTime(gv,c.currentTime+.12);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+len);s.connect(f);f.connect(g);g.connect(PlayerAudio.output(c,'ambience',true));s.start()}catch(e){}},delay)}

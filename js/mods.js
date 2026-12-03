@@ -5,7 +5,7 @@ const conversionFormat = (() => {
  const id = new RegExp(idPattern);
  const sections=['weapons','maps','playlists','mapPatches'];
  const hasNative=pack=>sections.some(key=>pack?.[key]?.length>0);
- const hasScripts=pack=>pack?.version===3&&Array.isArray(pack.scripts)&&pack.scripts.length>0;
+ const hasScripts=pack=>pack?.version>=3&&Array.isArray(pack.scripts)&&pack.scripts.length>0;
  const hasEngine=pack=>plain(pack?.engine)||hasScripts(pack);
  const hasGame=pack=>typeof pack?.entry==='string'||hasEngine(pack);
  const hasStormfront=pack=>plain(pack?.stormfront);
@@ -67,6 +67,24 @@ const conversionFormat = (() => {
      properties:{key:{type:'string',pattern:'^(?:[A-Za-z0-9]|[A-Za-z][A-Za-z0-9]{1,31})$'},label:{...text,maxLength:80}}}}
   }
  };
+ const v4Schema={
+  ...v3Schema,title:'Spartan Drill .sdmod v4',allOf:[],anyOf:undefined,dependentRequired:{entry:['files']},
+  properties:{
+   ...v3Schema.properties,version:{const:4},mode:{enum:['addon','total-conversion']},
+   ...Object.fromEntries(['license','homepage','thumbnail','engineVersion','modVersion','packageHash'].map(key=>[key,{type:'string'}])),
+   ...Object.fromEntries(['permissions','content','conflicts','loadAfter'].map(key=>[key,{type:'array',items:{type:'string'}}])),
+   ...Object.fromEntries(['assetOverrides','budget','dependencies','localization','hashes','multiplayer','registry'].map(key=>[key,{type:'object'}])),
+   overrides:{type:'array',items:{type:'object'}},
+   scripts:{type:'array',items:{type:'string'},uniqueItems:true},
+   keybinds:{...v3Schema.properties.keybinds,maxProperties:undefined},
+   engine:{...schema.properties.engine,properties:{
+    ...schema.properties.engine.properties,
+    ...Object.fromEntries(['order','scripts','styles','patches'].map(key=>[key,{...schema.properties.engine.properties[key],maxItems:undefined}])),
+    adapter:{type:'boolean'},bootstrap:{enum:['stock','manual']}
+   }}
+  }
+ };
+ const includesEngine=pack=>!!pack.engine||hasScripts(pack);
  const plain = value => value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
  function connections(list=[]){
   if(!Array.isArray(list))throw new Error('connections must be an array of server origins.');
@@ -78,7 +96,8 @@ const conversionFormat = (() => {
       !(['https:','wss:'].includes(url.protocol)||loopback&&['http:','ws:'].includes(url.protocol))){
     throw new Error('Use an HTTPS or WSS origin in connections. Local development servers can use HTTP or WS.');
    }
-   if(url.hostname===location.hostname||/(^|\.)peerjs\.com$/i.test(url.hostname.replace(/\.$/,'')))throw new Error('Use a separate server hostname for conversion connections.');
+   const signalHost=document.querySelector('meta[name="spartan-signaling"]')?.content.match(/^https:\/\/([^/:]+)/i)?.[1];
+   if(url.hostname===location.hostname||url.hostname===signalHost||/(^|\.)peerjs\.com$/i.test(url.hostname.replace(/\.$/,'')))throw new Error('Use a separate server hostname for conversion connections.');
    return url.origin;
   }))];
  }
@@ -87,8 +106,9 @@ const conversionFormat = (() => {
  }
  function validateEngine(pack){
   const engine=pack.engine;
-  if(!plain(engine)||!Object.keys(engine).length||Object.hasOwn(pack,'entry'))throw Error('An engine mod needs an engine object and uses engine.page instead of entry.');
-  const rules=schema.properties.engine.properties;
+  if(!plain(engine)||!Object.keys(engine).length||pack.version<4&&Object.hasOwn(pack,'entry'))throw Error('An engine mod needs an engine object and uses engine.page instead of entry.');
+  const rules=(pack.version===4?v4Schema:schema).properties.engine.properties;
+  if(pack.version===4&&(engine.adapter!==undefined&&typeof engine.adapter!=='boolean'||engine.bootstrap!==undefined&&!['stock','manual'].includes(engine.bootstrap)))throw Error('Invalid engine adapter or bootstrap option.');
   for(const field of Object.keys(engine))if(!Object.hasOwn(rules,field))throw Error('Unknown engine field '+field+'.');
   if(Object.hasOwn(engine,'page')&&!validPath(engine.page))throw Error('Invalid engine.page path.');
   if(Object.hasOwn(engine,'replace')){
@@ -100,21 +120,21 @@ const conversionFormat = (() => {
   for(const field of ['order','scripts','styles']){
    if(!Object.hasOwn(engine,field))continue;
    const list=engine[field];
-   if(!Array.isArray(list)||list.length>128||list.some(entry=>!validPath(entry))||new Set(list).size!==list.length)throw Error('engine.'+field+' must contain distinct file paths.');
+   if(!Array.isArray(list)||pack.version<4&&list.length>128||list.some(entry=>!validPath(entry))||new Set(list).size!==list.length)throw Error('engine.'+field+' must contain distinct file paths.');
   }
   if(Object.hasOwn(engine,'patches')){
    const list=engine.patches;
-   if(!Array.isArray(list)||list.length>500)throw Error('engine.patches must contain at most 500 text replacements.');
+  if(!Array.isArray(list)||pack.version<4&&list.length>500)throw Error(pack.version===4?'engine.patches must contain text replacements.':'engine.patches must contain at most 500 text replacements.');
    for(const [i,patch] of list.entries()){
     if(!plain(patch)||Object.keys(patch).some(key=>!['file','find','replace','count'].includes(key))||
       !validPath(patch.file)||typeof patch.find!=='string'||!patch.find||typeof patch.replace!=='string'||
-      Object.hasOwn(patch,'count')&&(!Number.isInteger(patch.count)||patch.count<1||patch.count>10000))throw Error('Invalid engine.patches['+i+'].');
+      Object.hasOwn(patch,'count')&&(!Number.isInteger(patch.count)||patch.count<1||pack.version<4&&patch.count>10000))throw Error('Invalid engine.patches['+i+'].');
    }
   }
  }
  function validate(pack){
-  if(!plain(pack)||pack.format!=='spartan-drill-mod'||![2,3].includes(pack.version))throw new Error('Expected a Spartan Drill .sdmod version 2 or 3 pack.');
-  const selectedSchema=pack.version===3?v3Schema:schema;
+  if(!plain(pack)||pack.format!=='spartan-drill-mod'||![2,3,4].includes(pack.version))throw new Error('Expected a Spartan Drill .sdmod version 2, 3 or 4 pack.');
+  const v4=pack.version===4,selectedSchema=v4?v4Schema:pack.version===3?v3Schema:schema;
   for(const field of Object.keys(pack))if(!Object.hasOwn(selectedSchema.properties,field))throw new Error('Unknown mod field '+field+'.');
   if(typeof pack.id!=='string'||!id.test(pack.id))throw new Error('Mod id must start with a letter and use lowercase letters, numbers or hyphens.');
   for(const field of ['name','author','description']){
@@ -123,26 +143,29 @@ const conversionFormat = (() => {
    }
   }
   for(const key of sections){
-   if(Object.hasOwn(pack,key)&&!Array.isArray(pack[key]))throw new Error(key+' must be an array.');
+   if(Object.hasOwn(pack,key)&&!Array.isArray(pack[key])&&!(v4&&plain(pack[key])&&Object.keys(pack[key]).length===1&&typeof pack[key].$ref==='string'))
+    throw new Error(key+' must be an array or a v4 JSON reference.');
   }
-  if(Object.hasOwn(pack,'stormfront'))StormfrontData.applyPacks([pack]);
+  if(v4)modPackages.validate(pack);
+  else if(Object.hasOwn(pack,'stormfront'))StormfrontData.applyPacks([pack]);
   if(Object.hasOwn(pack,'engine'))validateEngine(pack);
   if(Object.hasOwn(pack,'scripts')){
-   if(Object.hasOwn(pack,'entry'))throw new Error('Top-level scripts run in the game engine and cannot be combined with entry.');
-   if(!hasScripts(pack)||pack.scripts.length>64||new Set(pack.scripts).size!==pack.scripts.length||
+   if(!v4&&Object.hasOwn(pack,'entry'))throw new Error('Top-level scripts run in the game engine and cannot be combined with entry.');
+   if(!Array.isArray(pack.scripts)||!v4&&(!hasScripts(pack)||pack.scripts.length>64)||new Set(pack.scripts).size!==pack.scripts.length||
       !pack.scripts.every(name=>validPath(name)&&/\.m?js$/i.test(name)&&typeof pack.files?.[name]==='string')){
-    throw new Error('scripts must list 1–64 distinct packaged JavaScript text files.');
+    throw new Error(v4?'scripts must list distinct packaged JavaScript text files.':'scripts must list 1–64 distinct packaged JavaScript text files.');
    }
   }
   if(Object.hasOwn(pack,'keybinds')){
-   if(!hasScripts(pack)||!plain(pack.keybinds)||Object.keys(pack.keybinds).length>64)throw new Error('keybinds requires top-level scripts and a map of binding IDs.');
+   if(!plain(pack.keybinds)||!v4&&(!hasScripts(pack)||Object.keys(pack.keybinds).length>64))throw new Error('keybinds requires top-level scripts and a map of binding IDs.');
    const pattern=new RegExp(v3Schema.properties.keybinds.additionalProperties.properties.key.pattern);
    for(const [name,binding] of Object.entries(pack.keybinds)){
     if(!id.test(name)||!plain(binding)||Object.keys(binding).some(field=>!['key','label'].includes(field))||typeof binding.key!=='string'||!pattern.test(binding.key)||
        Object.hasOwn(binding,'label')&&(typeof binding.label!=='string'||!binding.label.trim()||binding.label.length>80))throw new Error('Invalid keybind '+name+'.');
    }
   }
-  if(hasEngine(pack)&&!Object.hasOwn(pack,'files')){connections(pack.connections);return pack}
+  const origins=()=>connections(v4?modPackages.declaredOrigins(pack):pack.connections);
+  if((v4||hasEngine(pack))&&!Object.hasOwn(pack,'files')){origins();return pack}
   if(!['entry','files','connections'].some(key=>Object.hasOwn(pack,key))){
    if(!hasNative(pack)&&!hasStormfront(pack))throw new Error('Add native content, Stormfront content, or a custom game.');
    return pack;
@@ -158,206 +181,19 @@ const conversionFormat = (() => {
     throw new Error('files.'+name+' must be text or an object with a MIME type and padded Base64 data.');
    }
   }
-  if(hasEngine(pack)){connections(pack.connections);return pack}
+  if(v4||hasEngine(pack)){origins();return pack}
   if(!hasGame(pack)&&!Object.hasOwn(pack,'entry')&&!Object.hasOwn(pack,'connections')&&pack.mapPatches?.length)return pack;
   if(typeof pack.entry!=='string'||!Object.hasOwn(pack.files,pack.entry)||typeof pack.files[pack.entry]!=='string'){
    throw new Error('entry must name a packaged HTML text file.');
   }
-  connections(pack.connections);
+  origins();
   return pack;
  }
- const example = {
-  format:'spartan-drill-mod',version:2,id:'apex-loop',name:'Apex Loop',author:'Spartan Drill',
-  description:'A fullscreen driving demo, an arena playlist, and a Stormfront operation.',
-  stormfront:StormfrontData.example.stormfront,
-  playlists:[{id:'apex-arena',name:'Apex Arena',base:'Slayer',map:'Dry Dock',bots:4,scoreLimit:8}],
-  entry:'index.html',
-  files:{
-   'index.html':`<title>Apex Loop</title>
-<link rel="stylesheet" href="{{file:race.css}}">
-<main>
- <section id="garage">
-  <h1>Apex Loop</h1><p>Three laps. Use W or ↑ to accelerate, A/D or ←/→ to steer, and S or ↓ to brake.</p>
-  <p id="record"></p><button id="start">Start race</button>
- </section>
- <section id="race" hidden>
-  <canvas id="track" width="780" height="520" aria-label="Race track"></canvas>
-  <div><strong id="race-status"></strong><button id="leave">Garage</button></div>
-  <div id="drive" aria-label="Touch driving controls">
-   <button data-key="left">Left</button><button data-key="right">Right</button><button data-key="up">Accelerate</button><button data-key="down">Brake</button>
-  </div>
- </section>
-</main>
-<script type="module" src="{{file:race.js}}"></script>`,
-   'race.css':`*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;min-height:100dvh;display:grid;place-items:center;color:#eaf7f4;background:radial-gradient(ellipse at 45% 5%,#234a46,#111c27 70%);font:16px system-ui}
-main{width:min(94vw,780px)}
-h1{margin:0;font-size:clamp(3rem,11vw,7.5rem);line-height:.9;letter-spacing:-.08em}
-#garage{min-height:55vh;display:grid;align-content:center;justify-items:start}#garage p{color:#a9c6c0}
-button{padding:.65rem .95rem;border:1px solid #466b61;border-radius:3px;background:#c3f96f;color:#122017;font:700 1rem system-ui;cursor:pointer}
-#race{position:fixed;inset:0}
-canvas{display:block;width:100%;height:100%;background:#172a28}
-#race>div{position:absolute;display:flex;align-items:center;gap:8px}
-#race>div:not(#drive){top:max(12px,env(safe-area-inset-top));left:12px;right:12px;justify-content:space-between}
-#race-status{padding:.55rem .75rem;background:#131c24dc;border-radius:3px;font-variant-numeric:tabular-nums}
-#drive{bottom:max(32px,env(safe-area-inset-bottom));left:10px;right:10px;justify-content:center;touch-action:none;flex-wrap:wrap}
-@media(hover:hover) and (pointer:fine){#race #drive{display:none}}`,
-   'scene.js':`const tau=Math.PI*2;
-export function createScene(canvas,radius,halfWidth){
- const gl=canvas.getContext('webgl',{antialias:true});
- if(!gl)throw new Error('Apex Loop needs WebGL to render the track.');
- function shader(type,source){
-  const stage=gl.createShader(type);gl.shaderSource(stage,source);gl.compileShader(stage);
-  if(!gl.getShaderParameter(stage,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(stage));
-  return stage;
- }
- const program=gl.createProgram();
- gl.attachShader(program,shader(gl.VERTEX_SHADER,\`
-  attribute vec3 position,color;
-  uniform vec3 eye,right,up,forward,car;
-  uniform float aspect;
-  varying mediump vec3 paint;
-  void main(){
-   float s=sin(car.z),c=cos(car.z);
-   vec3 p=vec3(c*position.x+s*position.z+car.x,position.y,c*position.z-s*position.x+car.y)-eye;
-   float depth=dot(p,forward);
-   gl_Position=vec4(dot(p,right)*1.6/aspect,dot(p,up)*1.6,depth*1.001-.2,depth);
-   paint=mix(color,vec3(.59,.73,.80),smoothstep(45.,150.,depth));
-  }
- \`));
- gl.attachShader(program,shader(gl.FRAGMENT_SHADER,\`
-  precision mediump float;
-  varying mediump vec3 paint;
-  void main(){gl_FragColor=vec4(paint,1.);}
- \`));
- gl.linkProgram(program);
- if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
- gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
- const position=gl.getAttribLocation(program,'position'),color=gl.getAttribLocation(program,'color');
- gl.enableVertexAttribArray(position);gl.enableVertexAttribArray(color);
- const uniforms=Object.fromEntries(['eye','right','up','forward','car','aspect'].map(key=>[key,gl.getUniformLocation(program,key)]));
- const quad=(mesh,a,b,c,d,paint)=>{for(const p of [a,b,c,a,c,d])mesh.push(...p,...paint)};
- function box(mesh,x,y,z,w,h,d,paint){
-  const a=x-w/2,b=x+w/2,f=z-d/2,k=z+d/2,t=y+h;
-  const p=[a,y,f],q=[b,y,f],r=[b,y,k],s=[a,y,k],u=[a,t,f],v=[b,t,f],j=[b,t,k],l=[a,t,k];
-  const shade=n=>paint.map(channel=>channel*n);
-  quad(mesh,u,v,j,l,paint);quad(mesh,p,q,v,u,shade(.61));quad(mesh,q,r,j,v,shade(.75));
-  quad(mesh,r,s,l,j,shade(.92));quad(mesh,s,p,u,l,shade(.82));
- }
- const track=[],vehicle=[];
- quad(track,[-180,-.04,-180],[180,-.04,-180],[180,-.04,180],[-180,-.04,180],[.25,.43,.25]);
- function strip(start,end,inside,outside,y,paint){
-  const p=(angle,r)=>[Math.cos(angle)*r,y,Math.sin(angle)*r];
-  quad(track,p(start,inside),p(start,outside),p(end,outside),p(end,inside),paint);
- }
- for(let i=0;i<144;i++){
-  const a=i*tau/144,b=(i+1)*tau/144,inner=radius-halfWidth,outer=radius+halfWidth;
-  strip(a,b,inner,outer,.01,i%2?[.25,.27,.29]:[.255,.275,.295]);
-  const curb=i%2?[.82,.19,.13]:[.88,.84,.71];
-  strip(a,b,inner-.6,inner,.025,curb);strip(a,b,outer,outer+.6,.025,curb);
-  if(i%4===0)strip(a,b,radius-.08,radius+.08,.026,[.79,.72,.48]);
- }
- for(let row=0;row<2;row++)for(let i=0;i<12;i++){
-  const x=radius-halfWidth+i;
-  const z=row*.48-.48;
-  quad(track,[x,.035,z],[x+1,.035,z],[x+1,.035,z+.48],[x,.035,z+.48],(i+row)%2?[.12,.13,.16]:[.96,.96,.91]);
- }
- for(const side of [-1,1])box(track,radius+side*(halfWidth+1),0,0,.38,2.8,.38,[.87,.73,.29]);
- box(vehicle,0,.25,0,1.65,.61,3,[.55,.87,.22]);
- box(vehicle,0,.84,-.18,1.23,.52,1.44,[.16,.27,.33]);
- for(const x of [-.85,.85])for(const z of [-.96,.96])box(vehicle,x,.08,z,.33,.48,.68,[.12,.13,.14]);
- for(const x of [-.54,.54])box(vehicle,x,.5,-1.54,.33,.16,.07,[.96,.31,.19]);
- function buffer(vertices){
-  const data=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,data);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
-  return {data,count:vertices.length/6};
- }
- const road=buffer(track),car=buffer(vehicle);
- function draw(mesh,x,z,heading){
-  gl.bindBuffer(gl.ARRAY_BUFFER,mesh.data);
-  gl.vertexAttribPointer(position,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(color,3,gl.FLOAT,false,24,12);
-  gl.uniform3f(uniforms.car,x,z,heading);gl.drawArrays(gl.TRIANGLES,0,mesh.count);
- }
- return (x,z,heading)=>{
-  const pixelRatio=Math.min(window.devicePixelRatio||1,1.5);
-  const width=Math.max(1,Math.round(canvas.clientWidth*pixelRatio));
-  const height=Math.max(1,Math.round(canvas.clientHeight*pixelRatio));
-  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
-  const sx=Math.sin(heading),sz=Math.cos(heading),length=Math.hypot(14,3.7),f=14/length,u=3.7/length;
-  gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.59,.73,.80,1);
-  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.uniform1f(uniforms.aspect,canvas.width/canvas.height);
-  gl.uniform3f(uniforms.eye,x-sx*8,4.3,z-sz*8);
-  gl.uniform3f(uniforms.right,-sz,0,sx);
-  gl.uniform3f(uniforms.up,sx*u,f,sz*u);
-  gl.uniform3f(uniforms.forward,sx*f,-u,sz*f);
-  draw(road,0,0,0);draw(car,x,z,heading);
- };
-}
-`,
-   'race.js':`import {createScene} from '@mod/scene.js';
-const byId=id=>document.getElementById(id);
-const garage=byId('garage'),race=byId('race'),canvas=byId('track'),status=byId('race-status');
-const keys=new Set(),controls={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right'};
-const radius=36,halfWidth=6,tau=2*Math.PI;
-const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
-const saved=await SpartanMod.load().catch(()=>null);
-let record=saved?.track==='3d'&&typeof saved.time==='number'?saved.time:null;
-const recordText=()=>byId('record').textContent=record===null?'No track record yet':'Track record '+record.toFixed(2)+'s';
-recordText();
-let draw;
-try{draw=createScene(canvas,radius,halfWidth)}
-catch(error){byId('record').textContent=error.message;byId('start').disabled=true}
-let running=false,frame,last,time,x,z,heading,speed,lap,checkpoint;
-addEventListener('keydown',e=>{if(controls[e.code]&&!race.hidden){e.preventDefault();keys.add(controls[e.code])}});
-addEventListener('keyup',e=>keys.delete(controls[e.code]));
-addEventListener('blur',()=>keys.clear());
-for(const b of document.querySelectorAll('#drive button')){
- b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys.add(b.dataset.key)};
- b.onlostpointercapture=()=>keys.delete(b.dataset.key);
-}
-function update(now){
- if(!running)return;
- const dt=Math.min(.05,(now-last)/1000);last=now;
- const angle=Math.atan2(z,x),distance=Math.hypot(x,z),onRoad=Math.abs(distance-radius)<halfWidth;
- speed=Math.max(0,Math.min(onRoad?19:8,speed+((keys.has('up')?9:-3)-(keys.has('down')?18:0))*dt));
- const steer=Number(keys.has('left'))-Number(keys.has('right'));
- // When the wheel is released, help the driver follow the curve back toward the center line.
- const tangent=-angle-Math.atan((distance-radius)*.17);
- heading+=speed*(steer*.075+(steer?0:wrap(tangent-heading)*.16))*dt;
- x+=Math.sin(heading)*speed*dt;z+=Math.cos(heading)*speed*dt;
- const next=Math.atan2(z,x),sector=Math.floor(((next+tau)%tau)/(tau/4));
- if(onRoad&&wrap(next-angle)>0&&sector===(checkpoint+1)%4){
-  checkpoint=sector;if(sector===0)lap++;
- }
- if(time>0||speed>0)time+=dt;
- status.textContent='Lap '+Math.min(lap+1,3)+' / 3  ·  '+time.toFixed(2)+'s';
- draw(x,z,heading);
- if(lap===3){
-  running=false;status.textContent='3 / 3 laps · Finished in '+time.toFixed(2)+'s';
-  if(record===null||time<record){record=time;recordText();SpartanMod.save({track:'3d',time}).catch(console.warn)}
- }else frame=requestAnimationFrame(update);
-}
-byId('start').onclick=()=>{
- if(!draw)return;
- garage.hidden=true;race.hidden=false;keys.clear();
- if(document.fullscreenEnabled&&!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{});
- x=radius;z=0;heading=speed=lap=checkpoint=time=0;last=performance.now();running=true;
- draw(x,z,heading);frame=requestAnimationFrame(update);
-};
-byId('leave').onclick=()=>{
- running=false;cancelAnimationFrame(frame);race.hidden=true;garage.hidden=false;keys.clear();
- if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-};
-`
-  }
- };
- function authorSchema(stock,version=3){
-  const base=version===2?schema:v3Schema;
+ function authorSchema(stock,version=4){
+  const base=version===4?v4Schema:version===2?schema:v3Schema;
   return {...base,properties:{...base.properties,...Object.fromEntries(sections.map(key=>[key,stock.properties[key]]))}};
  }
- return {id,sections,hasNative,hasGame,hasEngine,hasScripts,hasStormfront,connections,authorSchema,example,validate};
+ return {id,sections,hasNative,hasGame,hasEngine,hasScripts,hasStormfront,connections,authorSchema,includesEngine,validate};
 })();
 
 const modDatabase = (() => {
@@ -365,10 +201,15 @@ const modDatabase = (() => {
  function describe(pack){
   const {id,name,version,author,description}=pack;
   const summary={id,name,version,author,description};
-  summary.native=conversionFormat.hasNative(pack);
   summary.game=conversionFormat.hasGame(pack);summary.engine=conversionFormat.hasEngine(pack);
-  summary.stormfront=conversionFormat.hasStormfront(pack);
-  summary.playlists=(pack.playlists||[]).map(({name})=>({name}));
+  const resolved=modPackages.resolveContent(pack,conversionFormat.sections);
+  summary.stormfront=conversionFormat.hasStormfront(resolved);
+  summary.native=conversionFormat.hasNative(resolved);
+  summary.permissions=modPermissions(pack);
+  summary.modVersion=pack.modVersion;
+  summary.packageHash=pack.packageHash;
+  summary.multiplayer=pack.multiplayer?.supported===true;
+  summary.playlists=(resolved.playlists||[]).map(({name})=>({name}));
   return summary;
  }
  function database(){
@@ -402,12 +243,15 @@ const modDatabase = (() => {
   }).catch(error=>{opening=null;throw error});
   return opening;
  }
- async function access(stores,mode,action){
+ async function access(stores,mode,action,signal){
   const db=await database();
+  signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{
    const tx=db.transaction(stores,mode),request=action(tx);
-   tx.oncomplete=()=>resolve(request.result);
-   tx.onabort=()=>reject(tx.error||new Error('Mod storage operation was cancelled.'));
+   const abort=()=>{try{tx.abort()}catch{}};
+   signal?.addEventListener('abort',abort,{once:true});
+   tx.oncomplete=()=>{signal?.removeEventListener('abort',abort);resolve(request.result)};
+   tx.onabort=()=>{signal?.removeEventListener('abort',abort);reject(tx.error||new Error('Mod storage operation was cancelled.'))};
   });
  }
  return {
@@ -418,21 +262,29 @@ const modDatabase = (() => {
    tx.objectStore('catalog').put(describe(pack));
    return tx.objectStore('packs').put(pack);
   }),
+  putSet:(packs,signal)=>packs.length?access(['catalog','packs'],'readwrite',tx=>{
+   let request;
+   for(const pack of packs){
+    tx.objectStore('catalog').put(describe(pack));
+    request=tx.objectStore('packs').put(pack);
+   }
+   return request;
+  },signal):Promise.resolve(),
   remove:id=>access(['catalog','packs'],'readwrite',tx=>{
    tx.objectStore('catalog').delete(id);
    return tx.objectStore('packs').delete(id);
   }),
-  load:id=>access('saves','readonly',tx=>tx.objectStore('saves').get(id)),
-  save:(id,data)=>access('saves','readwrite',tx=>tx.objectStore('saves').put(data,id)),
-  clear:id=>access('saves','readwrite',tx=>tx.objectStore('saves').delete(id))
+  load:key=>access('saves','readonly',tx=>tx.objectStore('saves').get(key)),
+  save:(key,data)=>access('saves','readwrite',tx=>tx.objectStore('saves').put(data,key)),
+  clear:key=>access('saves','readwrite',tx=>tx.objectStore('saves').delete(key))
  };
 })();
 
 
-const engineScripts=['stormfront-data','world','systems','net-safety','interface','menus','zombies','mods','streaks']
+const engineScripts=['stormfront-data','world','systems','net-safety','interface','menus','zombies','mod-package','mod-reference','mods','streaks']
  .map(name=>'js/'+name+'.js');
 const engineFiles=[
- 'index.html','style.css',...engineScripts,
+ 'index.html','style.css',...engineScripts,'js/stormfront.js',
  'assets/classic-crossroads.webp','assets/shardworks.webp','assets/stormfront.webp','assets/earth-orbit.js'
 ];
 const engineSourceGroups={
@@ -465,7 +317,8 @@ function splitEngineStyle(source){
 
 const engineDependencies=[
  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
- 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'
+ 'https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js',
+ 'https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js'
 ];
 
 function installedEngineAdapter(){
@@ -504,12 +357,14 @@ async function servedEngineSource(needed){
  return sources;
 }
 
-async function prepareEngine(pack,status){
+async function prepareEngine(pack,status,stormfront){
  const config=pack.engine||{},virtual=Object.assign(Object.create(null),pack.files||{});
- const [runtime,apiStyle]=engineAdapter,v3=pack.version===3;
- const api=v3&&config.replace?.[runtime]!==null&&(!config.order||conversionFormat.hasScripts(pack)||config.order.includes(runtime));
- const shipped=api?[...engineFiles,runtime,apiStyle]:engineFiles;
- const needed=shipped.filter(path=>!Object.hasOwn(virtual,path)&&!Object.hasOwn(config.replace||{},path));
+ const [runtime,apiStyle]=engineAdapter,v4=pack.version===4,v3=pack.version===3;
+ const api=!stormfront&&(v3||v4)&&config.adapter!==false&&config.replace?.[runtime]!==null&&
+  (!config.order||(v3&&conversionFormat.hasScripts(pack))||config.order.includes(runtime));
+ const shipped=[...engineFiles,runtime,apiStyle];
+ const aliases=pack.assetOverrides||{};
+ const needed=shipped.filter(path=>!Object.hasOwn(virtual,path)&&!Object.hasOwn(config.replace||{},path)&&!Object.hasOwn(aliases,path));
  if(needed.length)status.textContent='Loading the Spartan Drill engine…';
  const resolveSources=files=>needed.map(path=>{
   if(!Object.hasOwn(files,path))throw Error('The installed engine is missing '+path+'.');
@@ -521,7 +376,7 @@ async function prepareEngine(pack,status){
    await servedEngineSource(needed).then(resolveSources).catch(readBundled);
   for(const [path,asset] of results)virtual[path]=asset;
  }
- for(const [path,asset] of Object.entries(config.replace||{})){
+ for(const [path,asset] of Object.entries({...aliases,...config.replace})){
   if(asset===null)delete virtual[path];else virtual[path]=pack.files[asset];
  }
  for(const [i,edit] of (config.patches||[]).entries()){
@@ -530,8 +385,8 @@ async function prepareEngine(pack,status){
   if(count!==expected)throw Error('Patch '+(i+1)+' in '+edit.file+' expected '+expected+' match(es), found '+count+'.');
   virtual[edit.file]=fragments.join(edit.replace);
  }
- const page=config.page||'index.html',styles=[...(config.styles||[])];
- const scripts=[...(config.order||engineScripts.filter(path=>Object.hasOwn(virtual,path))),...(config.scripts||[])];
+ const page=stormfront?'index.html':config.page||pack.entry||'index.html',styles=[...(config.styles||[])];
+ const scripts=stormfront?[]:[...(config.order||engineScripts.filter(path=>Object.hasOwn(virtual,path))),...(config.scripts||[])];
  if(api&&!scripts.includes(runtime))scripts.push(runtime);
  if(api&&Object.hasOwn(virtual,apiStyle)&&!styles.includes(apiStyle))styles.push(apiStyle);
  if(typeof virtual[page]!=='string')throw Error('The engine page '+page+' is missing or is not HTML text.');
@@ -539,7 +394,7 @@ async function prepareEngine(pack,status){
  for(const name of [...scripts,...styles]){
   if(typeof virtual[name]!=='string')throw Error('Engine file '+name+' is missing or is not text.');
  }
- return {files:virtual,page,scripts,styles,native:conversionFormat.hasNative(pack),v3};
+ return {files:virtual,page,scripts,styles,native:conversionFormat.hasNative(pack),v3,v4,api,stormfront,bootstrap:config.bootstrap||'stock'};
 }
 
 /* Serialized into the frame before any conversion content is read. */
@@ -547,26 +402,52 @@ function conversionGuest(){
  'use strict';
  const scriptEnd='</scr'+'ipt>';
  const types={html:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',json:'application/json',
-  svg:'image/svg+xml',txt:'text/plain',csv:'text/csv',wgsl:'text/plain',vert:'text/plain',frag:'text/plain'};
+  svg:'image/svg+xml',gltf:'model/gltf+json',obj:'text/plain',mtl:'text/plain',glsl:'text/plain',txt:'text/plain',csv:'text/csv',wgsl:'text/plain',vert:'text/plain',frag:'text/plain'};
  function launch(event){
   if(event.source!==parent||event.data?.type!=='sd-conversion-start'||event.ports.length!==1)return;
   removeEventListener('message',launch);
-  const {pack,policy,engine}=event.data,port=event.ports[0],pending=new Map();
+  const {pack,policy,engine,snapshot,origins}=event.data,port=event.ports[0],pending=new Map();
+  const netEvents=new EventTarget();
+  let lobbyState=event.data.lobby?freeze(event.data.lobby):null;
   const files=engine?.files||pack.files;
   const urls=new Map(),resolving=new Set(),encoder=new TextEncoder(),decoder=new TextDecoder();
-  let serial=0;
+  let serial=0,storageTail=Promise.resolve();
   port.onmessage=({data})=>{
+   if(data?.event==='lobby'){
+    const previous=lobbyState;
+    lobbyState=freeze(data.value);
+    netEvents.dispatchEvent(new CustomEvent('lobby',{detail:lobbyState}));
+    if(lobbyState.started&&!previous?.started)netEvents.dispatchEvent(new CustomEvent('start',{detail:lobbyState}));
+    if(lobbyState.closed&&!previous?.closed)netEvents.dispatchEvent(new CustomEvent('disconnect',{detail:lobbyState}));
+    return;
+   }
+   if(data?.event==='message'){
+    netEvents.dispatchEvent(new CustomEvent('message',{detail:freeze(data.value)}));return;
+   }
    const request=pending.get(data?.id);
    if(!request)return;
    pending.delete(data.id);
    if(data.error)request.reject(new Error(data.error));else request.resolve(data.value);
   };
-  function storage(type,value){
-   return new Promise((resolve,reject)=>{
+  function storage(type,value,key){
+   const send=()=>new Promise((resolve,reject)=>{
     const id=++serial;
     pending.set(id,{resolve,reject});
-    try{port.postMessage({type,value,id})}catch(error){pending.delete(id);reject(error)}
+    try{port.postMessage({type,value,key,id})}catch(error){pending.delete(id);reject(error)}
    });
+   if(type.startsWith('lobby-'))return send();
+   const result=storageTail.then(send);
+   storageTail=result.catch(()=>{});
+   return result;
+  }
+  function netListen(type,callback){
+   if(typeof callback!=='function')throw TypeError('A lobby listener must be a function.');
+   const listener=event=>callback(event.detail);
+   netEvents.addEventListener(type,listener);
+   if((type==='start'&&lobbyState?.started&&!lobbyState.closed)||(type==='lobby'&&lobbyState)){
+    const state=lobbyState;queueMicrotask(()=>callback(state));
+   }
+   return ()=>netEvents.removeEventListener(type,listener);
   }
   function file(path){
    if(!Object.hasOwn(files,path))throw new Error('Missing packaged file '+path);
@@ -606,70 +487,574 @@ function conversionGuest(){
     return result;
    }finally{resolving.delete(path)}
   }
-  let startEngine,game;
-  if(engine){
-   // An opaque frame has no origin storage. Supply a fresh in-memory version for stock UI code only.
-   const memory=()=>{
-    const entries=new Map();
-    return {
-     get length(){return entries.size},
-     key:i=>Array.from(entries.keys())[i]??null,
-     getItem:key=>entries.get(String(key))??null,
-     setItem:(key,value)=>entries.set(String(key),String(value)),
-     removeItem:key=>entries.delete(String(key)),
-     clear:()=>entries.clear()
-    };
-   };
-   for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{value:memory(),configurable:true});
-   Object.defineProperty(window,'SD_ENGINE_MOD',{value:true});
-   window.SD_MOD_SESSION=engine.native||engine.v3;
-   if(engine.v3){
-    Object.defineProperty(window,'SD_SCRIPT_MOD',{value:true});
-    Object.defineProperty(window,'__sdInstallModGame',{configurable:true,value:api=>{game=api;delete window.__sdInstallModGame}});
-   }
-   window.SD_SPLIT=null;
-   window.__SD_STORAGE=window.localStorage;
-   window.__SD_MODE='engine';
-   if(engine.native)sessionStorage.setItem('sd-mod-launch-v1',JSON.stringify(pack));
-   let started=false;
-   startEngine=()=>{
-    if(started)return;
-    started=true;
-    const code='(function(__BUILD,__MODE,localStorage){\n'+engine.scripts.map(name=>file(name)).join('\n;\n')+
-     '\n})("engine-mod","engine",window.__SD_STORAGE);\n//# sourceURL=sdmod-engine.js';
-    const source=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),script=document.createElement('script');
-    script.src=source;
-    script.onload=async()=>{
-     URL.revokeObjectURL(source);
-     const modules=pack.scripts||[];
-     if(modules.length)document.body.inert=true;
-     dispatchEvent(new Event('sd-ready'));
-     try{
-      if(modules.length&&!game)throw Error('The engine did not initialize SpartanMod.game.');
-      for(const name of modules)await import(url(name));
-     }catch(error){
-      console.error(error);
-      const alert=document.createElement('p');
-      alert.setAttribute('role','alert');alert.className='sd-script-error';
-      alert.textContent='Could not load mod scripts. '+error.message;document.body.append(alert);
-     }finally{if(modules.length)document.body.inert=false}
-    };
-    script.onerror=()=>{
-     URL.revokeObjectURL(source);
-     const alert=document.createElement('p');alert.setAttribute('role','alert');alert.textContent='Could not load the engine source.';document.body.append(alert);
-    };
-    document.body.append(script);
-   };
+  function report(error){
+   console.error('[SpartanMod]',error);
+   const alert=document.createElement('p');
+   alert.setAttribute('role','alert');alert.className='sd-script-error';
+   alert.textContent='Mod error: '+error.message;document.body.append(alert);
   }
+  function freeze(value){
+   if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+    for(const child of Object.values(value))freeze(child);
+    Object.freeze(value);
+   }
+   return value;
+  }
+  let started=false,modules,game,hooks;
+  Object.defineProperty(window,'__sdInstallModHooks',{configurable:true,value:api=>{hooks=api;delete window.__sdInstallModHooks}});
+  async function runModules(){
+   if(!modules)modules=(async()=>{
+    if(engine?.v3&&pack.scripts?.length&&!game)throw Error('The engine did not initialize SpartanMod.game.');
+    for(const name of pack.scripts||[]){
+     const module=await import(url(name));
+     await module.onLoad?.(window.SpartanMod);
+     if(typeof module.onUnload==='function')addEventListener('pagehide',()=>module.onUnload(window.SpartanMod),{once:true});
+    }
+   })().catch(report);
+   return modules;
+  }
+  // The sandbox has an opaque origin. These stores only contain session-local copies.
+  const memory=seed=>{
+   const entries=new Map(Object.entries(seed||{}));
+   return {
+    get length(){return entries.size},
+    key:i=>Array.from(entries.keys())[i]??null,
+    getItem:key=>entries.get(String(key))??null,
+    setItem:(key,value)=>entries.set(String(key),String(value)),
+    removeItem:key=>entries.delete(String(key)),
+    clear:()=>entries.clear()
+   };
+  };
+  for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{
+   value:memory(name==='localStorage'?snapshot?.stockSettings:null),configurable:true
+  });
+  Object.defineProperty(window,'SD_ENGINE_MOD',{value:true});
+  window.SD_MOD_SESSION=true;
+  if(engine?.api){
+   Object.defineProperty(window,'SD_SCRIPT_MOD',{value:true});
+   Object.defineProperty(window,'__sdInstallModGame',{configurable:true,value:api=>{game=api;delete window.__sdInstallModGame}});
+  }
+  window.SD_SPLIT=null;
+  window.SD_MOD_CAMPAIGN_AVAILABLE=!!Object.keys(pack.stormfront||{}).length;
+  window.__SD_STORAGE=window.localStorage;
+  window.__SD_MODE='engine';
+  if(engine?.native||pack.overrides?.length)window.__SD_MOD_CONTENT={
+   format:pack.format,version:pack.version,id:pack.id,name:pack.name,weapons:pack.weapons,maps:pack.maps,
+   playlists:pack.playlists,mapPatches:pack.mapPatches,overrides:pack.overrides,files:pack.mapPatches?.length?files:undefined
+  };
+  function classic(code,after){
+   const source=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),script=document.createElement('script');
+   script.src=source;
+   script.onload=()=>{URL.revokeObjectURL(source);after()};
+   script.onerror=()=>{URL.revokeObjectURL(source);report(Error('Could not load the engine source.'))};
+   document.body.append(script);
+  }
+  function startEngine(){
+   if(!engine||started)return;
+   started=true;
+   const code='(function(__BUILD,__MODE,localStorage){\n'+engine.scripts.map(name=>file(name)).join('\n;\n')+
+    '\n})("engine-mod","engine",window.__SD_STORAGE);\n//# sourceURL=sdmod-engine.js';
+   classic(code,async()=>{
+    dispatchEvent(new Event('sd-ready'));
+    await runModules();
+   });
+  }
+  function startStormfront(){
+   if(started)return;
+   const shell=document.querySelector('#stormfront-shell');
+   if(!shell)throw Error('Stormfront needs the shipped #stormfront-shell template.');
+   started=true;
+   document.body.className='sf-page';
+   document.body.replaceChildren(shell.content.cloneNode(true));
+   const sources=['js/stormfront-data.js','js/net-safety.js','js/stormfront.js'];
+   classic(sources.map(name=>file(name)).join('\n;\n')+'\n//# sourceURL=sdmod-stormfront.js',runModules);
+  }
+  const view=snapshot?.profile||{},owned=view.owned||{},equipped=view.equipped||{},loadouts=view.loadouts||[];
+  const available=view.unlocked||{};
+  const profile=freeze({
+   name:view.name||'Player',emblem:equipped.emblem||'aegis',levelBadge:view.levelBadge||{level:1,prestige:0,master:false},
+   cosmetics:{
+    owned:()=>owned,equipped:()=>equipped,
+    camoFor:(weaponId,id=equipped.camos?.[weaponId])=>owned.camos?.[weaponId]?.find(camo=>camo.id===id)||null,
+    skinFor:characterId=>owned.operators?.includes(characterId)?characterId:owned.operators?.includes(equipped.operator)?equipped.operator:null
+   },
+   loadouts:{list:()=>loadouts,get:name=>loadouts.find(loadout=>loadout.name===name)||null},
+   unlocked:{weapons:()=>available.weapons||freeze([]),attachments:()=>available.attachments||freeze([]),perks:()=>available.perks||freeze([])},
+   settings:view.settings||{}
+  });
+  freeze(view);freeze(owned);freeze(equipped);freeze(loadouts);
+  const scope=(scope,id='default')=>Object.freeze({
+   load:()=>storage('load',undefined,[scope,id]),
+   save:value=>storage('save',value,[scope,id]),
+   clear:()=>storage('clear',undefined,[scope,id])
+  });
+  async function loadGLTF(path,options={}){
+   if(typeof THREE==='undefined')throw Error('Load Three.js before importing a glTF model.');
+   const Loader=options.Loader||THREE.GLTFLoader;
+   if(!Loader)throw Error('Package a GLTFLoader compatible with your Three.js version and pass it as options.Loader.');
+   const manager=new THREE.LoadingManager();
+   manager.setURLModifier(href=>localResource(href,path));
+   const loader=new Loader(manager);
+   options.configure?.(loader);
+   // parse() leaves external buffer and image resolution to the per-model LoadingManager.
+   return new Promise((resolve,reject)=>loader.parse(/\.glb$/i.test(path)?bytes(file(path)).buffer:window.SpartanMod.readText(path),'',resolve,reject));
+  }
+  function openSocket(address,protocols){
+   const url=new URL(address);
+   if(!['ws:','wss:'].includes(url.protocol)||!origins.includes(url.origin))throw Error('Undeclared mod WebSocket origin.');
+   return new WebSocket(url,protocols);
+  }
+  function createAnimationClip({name,duration=-1,tracks}){
+   const types={number:THREE.NumberKeyframeTrack,vector:THREE.VectorKeyframeTrack,
+    quaternion:THREE.QuaternionKeyframeTrack,boolean:THREE.BooleanKeyframeTrack};
+   const keyframes=tracks.map(({path,type,times,values})=>{
+    if(!Object.hasOwn(types,type))throw Error('Unknown animation track type '+type+'.');
+    const Track=types[type],track=new Track(path,times,values);
+    if(!track.validate())throw Error('Invalid animation keyframes for '+path+'.');
+    return track;
+   });
+   return new THREE.AnimationClip(name,duration,keyframes);
+  }
+  function humanoidBoneMap(source,target){
+   const aliases={hips:'pelvis',pelvis:'pelvis',arm:'upperarm',forearm:'lowerarm',leg:'lowerleg',upleg:'upperleg',
+    thigh:'upperleg',calf:'lowerleg',clavicle:'shoulder',ankle:'foot',toe:'toebase',spine01:'spine',spine1:'spine01',spine2:'spine02'};
+   const canonical=name=>{
+    const raw=name.replace(/^.*[:|]/,'').toLowerCase().replace(/^(mixamorig|bip01|armature|def)[_ .-]*/,'');
+    const side=raw.match(/^(left|right)[_ .-]*/)||raw.match(/[_. -](l|r|left|right)$/);
+    const joint=(side?raw.replace(side[0],''):raw).replace(/[^a-z0-9]/g,'');
+    const direction=side?(side[1][0]==='l'?'left':'right'):'';
+    return direction+(aliases[joint]||joint);
+   };
+   const names=rig=>{
+    const result=new Map();
+    rig.traverse(node=>{
+     if(!node.isBone||!node.name)return;
+     const key=canonical(node.name);
+     if(key)result.set(key,result.has(key)?null:node.name);
+    });
+    return result;
+   };
+   const originals=names(source),destinations=names(target);
+   return Object.fromEntries([...originals].flatMap(([joint,name])=>name&&destinations.get(joint)?[[name,destinations.get(joint)]]:[]));
+  }
+  function remapAnimationClip(clip,bones,{sourceRig,targetRig,translationScale=1}={}){
+   const tracks=clip.tracks.map(track=>{
+    const copy=track.clone(),binding=THREE.PropertyBinding.parseTrackName(track.name);
+    const source=binding.objectName==='bones'?binding.objectIndex:binding.nodeName;
+    if(!source||!Object.hasOwn(bones,source))return copy;
+    const target=bones[source];
+    if(binding.objectName==='bones'){
+     copy.name=track.name.replace('.bones['+source+']','.bones['+target+']');
+    }else{
+     const end=track.name.lastIndexOf('.'+binding.propertyName);
+     const start=track.name.lastIndexOf(source,end);
+     if(start>=0)copy.name=track.name.slice(0,start)+target+track.name.slice(start+source.length);
+    }
+    const from=sourceRig?.getObjectByName(source),to=targetRig?.getObjectByName(target);
+    if(from&&to&&binding.propertyName==='quaternion'&&copy.getValueSize()===4){
+     const rest=to.quaternion.clone().multiply(from.quaternion.clone().invert()),rotation=new THREE.Quaternion();
+     for(let i=0;i<copy.values.length;i+=4)rotation.fromArray(copy.values,i).premultiply(rest).normalize().toArray(copy.values,i);
+    }
+    if(from&&to&&binding.propertyName==='position'&&copy.getValueSize()===3){
+     const position=new THREE.Vector3();
+     for(let i=0;i<copy.values.length;i+=3)
+      position.fromArray(copy.values,i).sub(from.position).multiplyScalar(translationScale).add(to.position).toArray(copy.values,i);
+    }
+    return copy;
+   });
+   return new THREE.AnimationClip(clip.name,clip.duration,tracks,clip.blendMode);
+  }
+  function animationPlayer(root,clips){
+   const mixer=new THREE.AnimationMixer(root),library=new Map(clips.map(clip=>[clip.name,clip]));
+   let active;
+   return Object.freeze({
+    play(name,{speed=1,loop=true,fade=0}={}){
+     const clip=library.get(name);
+     if(!clip)throw Error('Unknown animation clip '+name+'.');
+     const next=mixer.clipAction(clip);
+     if(active&&active!==next){if(fade>0)active.fadeOut(fade);else active.stop()}
+     next.reset().setEffectiveWeight(1).setEffectiveTimeScale(speed).setLoop(loop?THREE.LoopRepeat:THREE.LoopOnce,loop?Infinity:1);
+     next.clampWhenFinished=!loop;
+     if(fade>0&&active!==next)next.fadeIn(fade);
+     active=next.play();
+     return active;
+    },
+    tick:seconds=>mixer.update(seconds),stop:()=>{mixer.stopAllAction();active=null},
+    onFinished(callback){
+     const listener=event=>callback(event.action.getClip().name);
+     mixer.addEventListener('finished',listener);
+     return ()=>mixer.removeEventListener('finished',listener);
+    }
+   });
+  }
+  function animationGraph(root,clips,spec){
+   const mixer=new THREE.AnimationMixer(root),library=new Map(clips.map(clip=>[clip.name,clip]));
+   const parameters=new Map(Object.entries(spec.parameters||{})),events=new Set(),subscribers=new Set(),retiring=[];
+   const finite=(value,label,min=0)=>{
+    if(typeof value!=='number'||!Number.isFinite(value)||value<min)throw Error('Invalid animation '+label+'.');
+    return value;
+   };
+ function matches(condition,layer,queued){
+    if(condition===undefined)return true;
+    if(!condition||typeof condition!=='object')throw Error('An animation condition must be an object.');
+    if(condition.all)return condition.all.every(test=>matches(test,layer,queued));
+    if(condition.any)return condition.any.some(test=>matches(test,layer,queued));
+    if(condition.not)return !matches(condition.not,layer,queued);
+    if(Object.hasOwn(condition,'event'))return queued.has(condition.event);
+    if(Object.hasOwn(condition,'exitTime'))return layer.time>=layer.active.duration*condition.exitTime;
+    if(!parameters.has(condition.parameter))throw Error('Unknown animation parameter '+condition.parameter+'.');
+    const current=parameters.get(condition.parameter),value=condition.value;
+    switch(condition.op||'eq'){
+     case 'eq':return current===value;
+     case 'neq':return current!==value;
+     case 'lt':return current<value;
+     case 'lte':return current<=value;
+     case 'gt':return current>value;
+     case 'gte':return current>=value;
+     default:throw Error('Unknown animation condition operator '+condition.op+'.');
+    }
+   }
+   function clipFor(name,layer){
+    const source=library.get(name);
+    if(!source)throw Error('Unknown animation clip '+name+'.');
+    const masked=layer.mask?source.tracks.filter(track=>{
+     const target=THREE.PropertyBinding.parseTrackName(track.name);
+     return layer.mask.has(target.objectName==='bones'?target.objectIndex:target.nodeName);
+    }):source.tracks;
+    const clip=new THREE.AnimationClip(source.name,source.duration,masked.map(track=>track.clone()),source.blendMode);
+    if(layer.mode==='additive')THREE.AnimationUtils.makeClipAdditive(clip);
+    return clip;
+   }
+   function definitions(state){
+    if(state.blend){
+     const {parameter,samples}=state.blend;
+     if(!parameters.has(parameter)||!Array.isArray(samples)||samples.length<2)throw Error('Animation blends need a declared parameter and two or more samples.');
+     const ordered=samples.slice().sort((a,b)=>a.at-b.at);
+     for(const [index,sample] of ordered.entries()){
+      finite(sample.at,'blend threshold',-Infinity);
+      if(sample.at===ordered[index-1]?.at)throw Error('Animation blend samples need distinct thresholds.');
+     }
+     return ordered;
+    }
+    return [{clip:state.clip,at:0}];
+   }
+   const layers=spec.layers.map(input=>{
+    if(!input.id)throw Error('Animation layers need an ID.');
+    if(input.mode!==undefined&&!['override','additive'].includes(input.mode))throw Error('Unknown animation layer mode.');
+    const layer={id:input.id,mode:input.mode,mask:input.mask?new Set(input.mask):null,weight:finite(input.weight??1,'layer weight'),
+     states:new Map(),active:null,time:0,pendingStart:true};
+    for(const state of input.states){
+     if(!state.id||layer.states.has(state.id))throw Error('Animation state IDs must be unique in '+input.id+'.');
+     const inputs=definitions(state).map(sample=>({...sample,clip:clipFor(sample.clip,layer)}));
+     const duration=inputs[0].clip.duration,speed=finite(state.speed??1,'speed');
+     if(!(duration>0)||inputs.some(sample=>!(sample.clip.duration>0)))throw Error('Animation graph clips need a positive duration.');
+     for(const notify of state.notifies||[]){
+      finite(notify.at,'notify time');
+      if(notify.at>duration||typeof notify.event!=='string'||!notify.event)throw Error('An animation notify needs a name and time within its clip.');
+     }
+     layer.states.set(state.id,{...state,inputs,duration,speed});
+    }
+    for(const state of layer.states.values())for(const transition of state.transitions||[]){
+     if(!layer.states.has(transition.to))throw Error('Unknown animation transition target '+transition.to+'.');
+     finite(transition.fade??0,'fade duration');
+    }
+    return {layer,initial:input.initial};
+   });
+   if(new Set(layers.map(({layer})=>layer.id)).size!==layers.length)throw Error('Animation layer IDs must be unique.');
+   function emit(event,layer,state,count=1){
+    const data=Object.freeze({event,layer:layer.id,state:state.id,count});
+    for(const notify of subscribers)notify(data);
+   }
+   function weights(state){
+    if(!state.blend)return [1];
+    const position=finite(parameters.get(state.blend.parameter),'blend parameter',-Infinity);
+    const {inputs}=state,result=inputs.map(()=>0);
+    const upper=inputs.findIndex(sample=>sample.at>=position);
+    if(upper<0)result[result.length-1]=1;
+    else if(upper===0)result[0]=1;
+    else {
+     const low=inputs[upper-1].at,high=inputs[upper].at;
+     result[upper]=(position-low)/(high-low);result[upper-1]=1-result[upper];
+    }
+    return result;
+   }
+   function enter(layer,state,fade,notify=true){
+    if(!state)throw Error('Animation layer '+layer.id+' has no initial state.');
+    if(layer.active===state)return;
+    for(const action of layer.actions||[]){
+     if(fade>0){action.fadeOut(fade);retiring.push({action,until:mixer.time+fade})}
+     else action.stop();
+    }
+    layer.active=state;layer.time=0;
+    const factors=weights(state);
+    layer.actions=state.inputs.map(({clip},index)=>{
+     const action=mixer.clipAction(clip);
+     for(let i=retiring.length-1;i>=0;i--)if(retiring[i].action===action)retiring.splice(i,1);
+     action.reset().setEffectiveWeight(layer.weight*factors[index]).setEffectiveTimeScale(state.speed*clip.duration/state.duration)
+      .setLoop(state.loop===false?THREE.LoopOnce:THREE.LoopRepeat,state.loop===false?1:Infinity);
+     action.clampWhenFinished=state.loop===false;
+     if(fade>0)action.fadeIn(fade);
+     return action.play();
+    });
+    if(notify)for(const point of state.notifies||[])if(point.at===0)emit(point.event,layer,state);
+   }
+   for(const {layer,initial} of layers)enter(layer,layer.states.get(initial),0,false);
+   return Object.freeze({
+    set(name,value){
+     if(!parameters.has(name)||typeof value!==typeof parameters.get(name)||typeof value==='number'&&!Number.isFinite(value))
+      throw Error('Invalid animation parameter '+name+'.');
+     parameters.set(name,value);
+    },
+    get:name=>parameters.get(name),
+    trigger(name){events.add(name)},
+    state:id=>layers.find(({layer})=>layer.id===id)?.layer.active.id,
+    onNotify(callback){
+     if(typeof callback!=='function')throw TypeError('An animation notify listener must be a function.');
+     subscribers.add(callback);return ()=>subscribers.delete(callback);
+    },
+    tick(seconds){
+     finite(seconds,'delta time');
+     const queued=new Set(events);events.clear();
+     for(const {layer} of layers){
+      const transition=(layer.active.transitions||[]).find(item=>matches(item.when,layer,queued));
+      if(transition&&transition.to!==layer.active.id)enter(layer,layer.states.get(transition.to),transition.fade??0);
+      else if(layer.pendingStart)for(const point of layer.active.notifies||[])if(point.at===0)emit(point.event,layer,layer.active);
+      layer.pendingStart=false;
+      const state=layer.active,relative=weights(state);
+      layer.actions.forEach((action,index)=>{action.weight=layer.weight*relative[index]});
+      const previous=layer.time;
+      const next=previous+seconds*state.speed;
+      layer.time=state.loop===false?Math.min(next,state.duration):next;
+      for(const point of state.notifies||[]){
+       const count=state.loop===false?Number(previous<point.at&&layer.time>=point.at):
+        Math.floor((layer.time-point.at)/state.duration)-Math.floor((previous-point.at)/state.duration);
+       if(count>0)emit(point.event,layer,state,count);
+      }
+     }
+     mixer.update(seconds);
+     for(let i=retiring.length-1;i>=0;i--)if(retiring[i].until<=mixer.time){retiring[i].action.stop();retiring.splice(i,1)}
+    }
+   });
+  }
+  const cachedCamos=new Map();
+  function applyCamo(root,weapon,{slots,id}={}){
+   const camo=profile.cosmetics.camoFor(weapon,id);
+   if(!camo||!root?.traverse||typeof THREE==='undefined')return 0;
+   let texture=cachedCamos.get(camo.id);
+   if(!texture){
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+    const ctx=canvas.getContext('2d');ctx.fillStyle=camo.color;ctx.fillRect(0,0,64,64);
+    for(let i=0;i<16;i++){
+     ctx.fillStyle=i%2?'#ffffff30':'#00000030';
+     ctx.beginPath();ctx.ellipse((i*37)%64,(i*43)%64,5+i%9,2+i%5,i/4,0,2*Math.PI);ctx.fill();
+    }
+    texture=new THREE.CanvasTexture(canvas);texture.encoding=THREE.sRGBEncoding;
+    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+    cachedCamos.set(camo.id,texture);
+   }
+   let applied=0;
+   root.traverse(node=>{
+    if(!node.isMesh||!node.geometry?.getAttribute('uv'))return;
+    const mapMaterial=material=>{
+     const uv=slots?.[material?.name];
+     if(!material?.clone||slots&&(uv!==0&&uv!=='uv'))return material;
+     const copy=material.clone();copy.map=texture;copy.color?.setHex(0xffffff);copy.needsUpdate=true;applied++;
+     return copy;
+    };
+    node.material=Array.isArray(node.material)?node.material.map(mapMaterial):mapMaterial(node.material);
+   });
+   return applied;
+  }
+  function installPerformanceBudget(limits,declared,enabled){
+   const contextState=new WeakMap(),textures=new WeakMap(),audio=new WeakSet();
+   const count={drawCalls:0,triangles:0,textureBytes:0,audioBytes:0,scriptTimeMs:0};
+   let previous=null,lastFrame=-1,lastNotice=-Infinity,painting=false;
+   const MB=1024*1024;
+   const snapshot=()=>Object.freeze({
+    drawCalls:count.drawCalls,triangles:count.triangles,textureMemoryMB:count.textureBytes/MB,
+    audioMemoryMB:count.audioBytes/MB,scriptTimeMs:count.scriptTimeMs
+   });
+   function report(key,value){
+    if(performance.now()-lastNotice>=2000){
+     lastNotice=performance.now();
+     port.postMessage({type:'budget-warning',value:{key,usage:Math.round(value*100)/100}});
+    }
+   }
+   function within(key,value){
+    if(value<=limits[key])return true;
+    report(key,value);
+    return !Object.hasOwn(declared,key);
+   }
+   function change(bucket,delta){
+    count[bucket]=Math.max(0,count[bucket]+delta);
+   }
+   const audioGC=typeof FinalizationRegistry==='function'?new FinalizationRegistry(bytes=>change('audioBytes',-bytes)):null;
+   const textureGC=typeof FinalizationRegistry==='function'?new FinalizationRegistry(asset=>change('textureBytes',-asset.bytes)):null;
+   if(!enabled)return Object.freeze({stats:snapshot,lastFrame:()=>previous});
+   function wrap(object,name,callback){
+    if(!object||!Object.hasOwn(object,name)||typeof object[name]!=='function')return;
+    const original=object[name];
+    object[name]=function(...args){return callback(this,original,args)};
+   }
+   const raf=window.requestAnimationFrame;
+   function beginFrame(timestamp){
+    if(timestamp!==lastFrame){
+     if(lastFrame>=0)previous=snapshot();
+     lastFrame=timestamp;count.drawCalls=0;count.triangles=0;count.scriptTimeMs=0;
+    }
+   }
+   window.requestAnimationFrame=callback=>raf.call(window,timestamp=>{
+    beginFrame(timestamp);
+    const start=performance.now();
+    painting=true;
+    try{callback(timestamp)}
+    finally{
+     painting=false;
+     count.scriptTimeMs+=performance.now()-start;
+     within('scriptTimeMs',count.scriptTimeMs);
+    }
+   });
+   function context(gl){
+    if(!contextState.has(gl))contextState.set(gl,{unit:gl.TEXTURE0,units:new Map()});
+    return contextState.get(gl);
+   }
+   function targetBinding(gl,target){
+    return target>=gl.TEXTURE_CUBE_MAP_POSITIVE_X&&target<=gl.TEXTURE_CUBE_MAP_NEGATIVE_Z?gl.TEXTURE_CUBE_MAP:target;
+   }
+   function activeAsset(gl,target){
+    const state=context(gl),texture=state.units.get(state.unit)?.get(targetBinding(gl,target));
+    if(texture&&!textures.has(texture)){
+     const asset={bytes:0,levels:new Map()};
+     textures.set(texture,asset);textureGC?.register(texture,asset,texture);
+    }
+    return texture?textures.get(texture):null;
+   }
+   const typeBytes={
+    0x1400:1,0x1401:1,0x1402:2,0x1403:2,0x1404:4,0x1405:4,0x1406:4,0x140b:2,0x8d61:2
+   };
+   const formatChannels={0x1903:1,0x1906:1,0x1907:3,0x1908:4,0x1909:1,0x190a:2,0x8227:2,0x8d94:1,0x8228:2,0x8d98:3,0x8d99:4};
+   const sizedBytes={
+    0x8229:1,0x822b:2,0x8051:3,0x8058:4,0x8c41:3,0x8c43:4,0x822d:2,0x822f:4,
+    0x881b:6,0x881a:8,0x822e:4,0x8230:8,0x8815:12,0x8814:16,0x81a5:2,0x81a6:4,0x88f0:4,
+    0x8056:2,0x8057:2,0x8d62:2,0x8059:4
+   };
+   const validBytes=bytes=>Number.isSafeInteger(bytes)&&bytes>=0;
+   function upload(gl,original,args,key,bytes,replace=false){
+    const asset=activeAsset(gl,args[0]);
+    if(!asset||!validBytes(bytes))return original.apply(gl,args);
+    const old=replace?asset.bytes:asset.levels.get(key)||0,delta=bytes-old;
+    if(!within('textureMemoryMB',(count.textureBytes+delta)/MB))throw RangeError('Mod texture memory budget exceeded.');
+    const result=original.apply(gl,args);
+    if(replace)asset.levels.clear();
+    asset.levels.set(key,bytes);asset.bytes+=delta;change('textureBytes',delta);
+    return result;
+   }
+   function draw(gl,original,args,amount,instances=1){
+    if(!painting&&performance.now()-lastFrame>16.7)beginFrame(performance.now());
+    const mode=args[0],n=Math.max(0,amount||0);
+    const faces=(mode===gl.TRIANGLES?Math.floor(n/3):mode===gl.TRIANGLE_STRIP||mode===gl.TRIANGLE_FAN?Math.max(0,n-2):0)*Math.max(0,instances);
+    if(!within('drawCalls',count.drawCalls+1)||!within('triangles',count.triangles+faces))return;
+    count.drawCalls++;count.triangles+=faces;
+    return original.apply(gl,args);
+   }
+   for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
+    wrap(proto,'drawArrays',(gl,original,args)=>draw(gl,original,args,args[2]));
+    wrap(proto,'drawElements',(gl,original,args)=>draw(gl,original,args,args[1]));
+    wrap(proto,'drawRangeElements',(gl,original,args)=>draw(gl,original,args,args[3]));
+    wrap(proto,'drawArraysInstanced',(gl,original,args)=>draw(gl,original,args,args[2],args[3]));
+    wrap(proto,'drawElementsInstanced',(gl,original,args)=>draw(gl,original,args,args[1],args[4]));
+    wrap(proto,'activeTexture',(gl,original,args)=>{context(gl).unit=args[0];return original.apply(gl,args)});
+    wrap(proto,'bindTexture',(gl,original,args)=>{
+     const {units,unit}=context(gl);
+     if(!units.has(unit))units.set(unit,new Map());
+     units.get(unit).set(args[0],args[1]);return original.apply(gl,args);
+    });
+    wrap(proto,'deleteTexture',(gl,original,args)=>{
+     const asset=textures.get(args[0]);
+     if(asset){change('textureBytes',-asset.bytes);textures.delete(args[0]);textureGC?.unregister(args[0])}
+     for(const bindings of context(gl).units.values())for(const [target,texture] of bindings)if(texture===args[0])bindings.delete(target);
+     return original.apply(gl,args);
+    });
+    wrap(proto,'texImage2D',(gl,original,args)=>{
+     const source=args.length===6?args[5]:null;
+     const width=source?(source.videoWidth||source.naturalWidth||source.width):args[3];
+     const height=source?(source.videoHeight||source.naturalHeight||source.height):args[4];
+     const format=source?args[3]:args[6],type=source?args[4]:args[7];
+     const bytes=sizedBytes[args[2]]||(typeBytes[type]||1)*(formatChannels[format]||4);
+     return upload(gl,original,args,args[0]+':'+args[1],width*height*bytes);
+    });
+    wrap(proto,'texImage3D',(gl,original,args)=>{
+     const bytes=sizedBytes[args[2]]||(typeBytes[args[8]]||1)*(formatChannels[args[7]]||4);
+     return upload(gl,original,args,args[0]+':'+args[1],args[3]*args[4]*args[5]*bytes);
+    });
+    wrap(proto,'compressedTexImage2D',(gl,original,args)=>{
+     const bytes=args[6]?.byteLength===undefined?args[6]:args[8]||args[6].byteLength-(args[7]||0);
+     return upload(gl,original,args,args[0]+':'+args[1],bytes);
+    });
+    for(const name of ['texStorage2D','texStorage3D'])wrap(proto,name,(gl,original,args)=>{
+     const [target,levels,format,width,height]=args,depth=args[5]??1;
+     let pixels=0;
+     for(let level=0;level<Math.min(32,levels);level++){
+      pixels+=Math.max(1,width>>level)*Math.max(1,height>>level)*(target===gl.TEXTURE_3D?Math.max(1,depth>>level):depth);
+     }
+     const faces=target===gl.TEXTURE_CUBE_MAP?6:1;
+     return upload(gl,original,args,'storage',pixels*faces*(sizedBytes[format]||4),true);
+    });
+    wrap(proto,'generateMipmap',(gl,original,args)=>{
+     const asset=activeAsset(gl,args[0]);
+     if(!asset||asset.levels.has('storage'))return original.apply(gl,args);
+     const base=[...asset.levels].filter(([key])=>key.endsWith(':0')).reduce((total,[,bytes])=>total+bytes,0);
+     return upload(gl,original,args,'generated-mips',Math.ceil(base/3));
+    });
+   }
+   function recordAudio(buffer){
+    if(!buffer||audio.has(buffer))return buffer;
+    const bytes=buffer.length*buffer.numberOfChannels*4;
+    if(!within('audioMemoryMB',(count.audioBytes+bytes)/MB))throw RangeError('Mod audio memory budget exceeded.');
+    audio.add(buffer);audioGC?.register(buffer,bytes);change('audioBytes',bytes);
+    return buffer;
+   }
+   wrap(window.BaseAudioContext?.prototype,'createBuffer',(context,original,args)=>{
+    const estimated=args[0]*args[1]*4;
+    if(estimated>=0&&!within('audioMemoryMB',(count.audioBytes+estimated)/MB))throw RangeError('Mod audio memory budget exceeded.');
+    return recordAudio(original.apply(context,args));
+   });
+   wrap(window.BaseAudioContext?.prototype,'decodeAudioData',(context,original,args)=>{
+    const [data,success,error]=args;
+    const complete=typeof success==='function'?buffer=>{
+     try{success(recordAudio(buffer))}catch(failure){if(error)error(failure);else throw failure}
+    }:undefined;
+    const result=original.call(context,data,complete,error);
+    return result?.then(recordAudio);
+   });
+   return Object.freeze({stats:snapshot,lastFrame:()=>previous});
+  }
+  const registry=new Map(Object.entries(pack.registry||{}));
+  const declaredBudget={...pack.budget};
+  for(const [key,value] of Object.entries(event.data.budgetCaps||{}))declaredBudget[key]=Math.min(value,declaredBudget[key]??value);
+  const budget=Object.freeze({entities:1000,triangles:2000000,drawCalls:2000,textureMemoryMB:512,audioMemoryMB:128,scriptTimeMs:16.7,...declaredBudget});
+  const measurements=installPerformanceBudget(budget,declaredBudget,pack.version>=4);
   Object.defineProperty(window,'SpartanMod',{value:Object.freeze({
-   id:pack.id,name:pack.name,files:Object.freeze(Object.keys(files)),
-   get game(){return game},
-   content:{weapons:pack.weapons||[],maps:pack.maps||[],playlists:pack.playlists||[],mapPatches:pack.mapPatches||[]},
-   ...engine&&{engine:Object.freeze({start:startEngine,has:path=>Object.hasOwn(files,path),
-    keybinds:Object.freeze(Object.fromEntries(Object.entries(pack.keybinds||{}).map(([id,binding])=>[id,Object.freeze({...binding})])))})},
+   id:pack.id,name:pack.name,version:pack.version,files:Object.freeze(Object.keys(files)),profile,
+   budget,performance:measurements,
+   get game(){return game},get hooks(){return hooks},
+   content:{weapons:pack.weapons||[],maps:pack.maps||[],playlists:pack.playlists||[],mapPatches:pack.mapPatches||[],
+    stormfront:pack.stormfront||{},localization:pack.localization||{},
+    overrides:pack.overrides||[],get:id=>registry.get(id),set:(id,value)=>registry.set(id,value),remove:id=>registry.delete(id),ids:()=>[...registry.keys()]},
+   ...engine&&{engine:Object.freeze({start:startEngine,startStormfront,runModules,runModulesIfIdle:()=>{if(!started)return runModules()},has:path=>Object.hasOwn(files,path),
+    keybinds:freeze(pack.keybinds||{})})},
    url,readText:path=>{const asset=file(path);return typeof asset==='string'?asset:decoder.decode(bytes(asset))},
    readBytes:path=>bytes(file(path)),
-   load:()=>storage('load'),save:value=>storage('save',value),clearSave:()=>storage('clear')
+   storage:Object.freeze({mod:scope('mod'),player:scope('player'),match:id=>scope('match',id)}),
+   assets:Object.freeze({url,readText:path=>{const asset=file(path);return typeof asset==='string'?asset:decoder.decode(bytes(asset))},applyCamo,loadGLTF}),
+   animation:Object.freeze({createClip:createAnimationClip,remapClip:remapAnimationClip,humanoidBoneMap,player:animationPlayer,graph:animationGraph}),
+   net:Object.freeze({origins:Object.freeze(origins),openSocket,
+    lobby:()=>lobbyState,send:(value,target)=>storage('lobby-send',value,target),
+    onLobby:callback=>netListen('lobby',callback),onMessage:callback=>netListen('message',callback),
+    onMatchStart:callback=>netListen('start',callback),onDisconnect:callback=>netListen('disconnect',callback)}),
+   load:()=>storage('load'),save:value=>storage('save',value),clearSave:()=>storage('clear'),
+   importProfile:fields=>storage('import-profile',fields),
+   setCampaign:()=>storage('stormfront'),exit:()=>storage('exit')
   })});
   try{
    const imports=Object.fromEntries(Object.keys(files).filter(path=>/\.(m?js)$/i.test(path)).map(path=>['@mod/'+path,url(path)]));
@@ -681,12 +1066,17 @@ function conversionGuest(){
      if(meta.httpEquiv.toLowerCase()==='content-security-policy')meta.remove();
     }
     const loader=page.querySelector('script#sd-game-loader');
-    if(engine.v3)for(const script of page.querySelectorAll('script[src]')){
+    for(const script of page.querySelectorAll('script[src]')){
      if(script.getAttribute('src').includes('/peerjs/'))script.remove();
     }
-    if(loader){
+    if(loader&&((engine.stormfront&&engine.page==='index.html')||!engine.v4)){
      loader.removeAttribute('src');
-     loader.textContent='SpartanMod.engine.start()';
+     loader.textContent=engine.stormfront?'SpartanMod.engine.startStormfront()':'SpartanMod.engine.start()';
+    }
+    if(engine.v4&&engine.bootstrap==='stock'){
+     const boot=page.createElement('script');
+     boot.textContent='addEventListener("DOMContentLoaded",()=>SpartanMod.engine.runModulesIfIdle(),{once:true})';
+     page.head.append(boot);
     }
     for(const element of page.querySelectorAll('[src],[href],[poster],[style]')){
      for(const attr of ['src','href','poster']){
@@ -706,53 +1096,594 @@ function conversionGuest(){
     '<meta name="referrer" content="no-referrer"><script type="importmap">'+importMap+scriptEnd+html);
    document.close();
   }catch(error){
-   document.body.textContent='Could not load conversion. '+error.message;
+   report(error);
   }
  }
  addEventListener('message',launch);
  parent.postMessage({type:'sd-conversion-ready'},'*');
 }
 
-async function openConversion(){
+const modProfileKey='sd-mod-profile-v4';
+function modPermissions(pack){
+ const declared=pack.version===4?modPackages.declaredOrigins(pack):pack.connections||[];
+ return [...new Set(['profile:read',...(pack.permissions||[]),...declared.map(origin=>'network:'+origin),
+  ...(pack.engine?['raw-engine-patches']:[])])];
+}
+function mergeModSet(set){
+ const packs=set.map(pack=>modPackages.resolveContent(pack,conversionFormat.sections));
+ if(packs.length===1)return packs[0];
+ const root=packs.at(-1),config=packs.map(pack=>pack.engine||{});
+ const combined={
+  ...root,
+  files:Object.assign(Object.create(null),...packs.map(pack=>pack.files)),
+  assetOverrides:Object.assign(Object.create(null),...packs.map(pack=>pack.assetOverrides)),
+  registry:Object.assign(Object.create(null),...packs.map(pack=>pack.registry)),
+  keybinds:Object.assign(Object.create(null),...packs.map(pack=>pack.keybinds)),
+  scripts:[...new Set(packs.flatMap(pack=>pack.scripts||[]))],
+  overrides:packs.flatMap(pack=>pack.overrides||[]),
+  permissions:[...new Set(packs.flatMap(modPermissions))],
+  connections:[...new Set(packs.flatMap(modPackages.declaredOrigins))],
+  engine:{
+   ...Object.assign({},...config),
+   replace:Object.assign(Object.create(null),...config.map(engine=>engine.replace)),
+   patches:config.flatMap(engine=>engine.patches||[]),
+   scripts:[...new Set(config.flatMap(engine=>engine.scripts||[]))],
+   styles:[...new Set(config.flatMap(engine=>engine.styles||[]))]
+  }
+ };
+ for(const section of conversionFormat.sections)combined[section]=packs.flatMap(pack=>pack[section]||[]);
+ const stormfront=Object.create(null);
+ for(const pack of packs){
+  for(const [section,items] of Object.entries(pack.stormfront||{}))stormfront[section]=[...(stormfront[section]||[]),...items];
+ }
+ if(Object.keys(stormfront).length)combined.stormfront={...stormfront};
+ return combined;
+}
+const modLobbyHash=/^[0-9a-f]{64}$/;
+const modLobbyChunk=12000;
+const modLobbyMaxPacks=64;
+let modLobby=null;
+
+function modLobbyPlayer(snapshot,share){
+ if(!share)return {name:'Player',cosmetics:{}};
+ const profile=snapshot?.profile,owned=profile?.owned,equipped=profile?.equipped;
+ const cosmetics={};
+ if(owned?.operators?.includes(equipped?.operator))cosmetics.operator=equipped.operator;
+ if(owned?.emblems?.includes(equipped?.emblem))cosmetics.emblem=equipped.emblem;
+ if(owned?.cards?.includes(equipped?.card))cosmetics.card=equipped.card;
+ const camo=Object.entries(equipped?.camos||{}).find(([weapon,id])=>owned?.camos?.[weapon]?.some(item=>item.id===id));
+ if(camo)cosmetics.camo={weapon:camo[0],id:camo[1]};
+ return {name:onlineName(profile?.name),cosmetics};
+}
+function modLobbyPresence(data){
+ const cosmetics={};
+ const safe=value=>typeof value==='string'&&/^[A-Za-z0-9 /_.-]{1,80}$/.test(value);
+ for(const key of ['operator','emblem','card']){
+  if(safe(data?.cosmetics?.[key]))cosmetics[key]=data.cosmetics[key];
+ }
+ const camo=data?.cosmetics?.camo;
+ if(safe(camo?.weapon)&&safe(camo?.id))cosmetics.camo={weapon:camo.weapon,id:camo.id};
+ return {name:onlineName(data?.name),cosmetics};
+}
+function modLobbyPacket(link,receive,fail){
+ let allowance=4*1024*1024,last=performance.now(),queue=Promise.resolve(),pending=0,failed=false;
+ link.on('data',raw=>{
+  if(failed)return;
+  const now=performance.now();
+  allowance=Math.min(4*1024*1024,allowance+(now-last)*3000);last=now;
+  try{
+   if(typeof raw!=='string'||raw.length>peerWireLimit||raw.length*3>allowance||pending>=32)throw Error('Invalid or excessive lobby traffic.');
+   allowance-=raw.length*3;
+   const packet=JSON.parse(raw);
+   if(!peerPacketSize(packet,'kind'))throw Error('Invalid lobby message.');
+   pending++;
+   queue=queue.then(()=>failed?undefined:receive(packet)).catch(error=>{
+    failed=true;fail(error);
+   }).finally(()=>pending--);
+  }catch(error){failed=true;fail(error)}
+ });
+}
+function modLobbySend(link,kind,fields={}){
+ const message={...fields,kind};
+ if(!link?.open||!peerPacketSize(message,'kind')||!encodePeerPacket(message))throw Error('Lobby connection is closed or the message is too large.');
+ sendPeerPacket(link,message);
+}
+function modLobbyBytes(bytes){
+ if(bytes.toBase64)return bytes.toBase64();
+ return btoa(String.fromCharCode(...bytes));
+}
+function modLobbySize(bytes){
+ return bytes<1024*1024?Math.ceil(bytes/1024)+' KiB':(bytes/(1024*1024)).toFixed(1)+' MiB';
+}
+function modLobbyPublish(lobby){
+ const state=lobby.state();
+ lobby.bridge?.('lobby',state);
+ lobby.render?.(state);
+}
+function modLobbyGamePacket(lobby,value,id){
+ if(!peerPacketSize({kind:'message',value},'kind')||!encodePeerPacket({kind:'message',value}))throw Error('Mod match message is too large or contains unsupported values.');
+ lobby.bridge?.('message',{from:id,value});
+}
+async function createModHost(set,snapshot,party,render){
+ const root=set.at(-1),limits=root.multiplayer;
+ if(!limits?.supported)throw Error('This mod does not declare private multiplayer support.');
+ if(set.length>modLobbyMaxPacks)throw Error('The lobby mod set is too large.');
+ const files=new Map();
+ const mods=await Promise.all(set.map(async pack=>{
+  if(pack.version!==4||!pack.hashes||!pack.packageHash)throw Error(pack.name+' needs file hashes and a package hash for private play.');
+  await modPackages.verify(pack);
+  const blob=new Blob([JSON.stringify(pack)],{type:'application/json'});
+  if(blob.size>modPackages.maxBytes)throw Error(pack.name+' exceeds the lobby transfer size limit.');
+  files.set(pack.id,blob);
+  return {id:pack.id,name:pack.name,author:pack.author||'',version:pack.modVersion||'1.0.0',hash:pack.packageHash,
+   bytes:blob.size,permissions:modPermissions(pack)};
+ }));
+ if(mods.reduce((total,item)=>total+item.bytes,0)>modPackages.maxBytes)throw Error('The lobby mod set exceeds the download limit.');
+ const {peer,expected}=party,members=new Map();
+ const maximum=expected,minimum=expected;
+ const host={id:'host',...modLobbyPlayer(snapshot,false),status:'Ready'};
+ let started=false,closed=false,notice='';
+ const countReady=()=>1+[...members.values()].filter(player=>player.status==='Ready').length;
+ const canStart=()=>!started&&countReady()>=minimum&&[...members.values()].every(member=>member.status==='Ready');
+ const lobby={
+  render,role:'host',
+  state:()=>({role:'host',started,closed,minimum,maximum,canStart:canStart(),notice,
+   mods:mods.map(({id,name,version,hash})=>({id,name,version,hash})),
+   players:[host,...Array.from(members.values(),({id,name,cosmetics,status})=>({id,name,cosmetics,status}))]}),
+  start(){
+   if(!canStart())throw Error('Wait until everyone is ready and the lobby has enough players.');
+   started=true;notice='Private party match in progress.';party.markStarted();
+   for(const member of members.values())modLobbySend(member.link,'start');
+   update();
+  },
+  send(value,target){
+   if(!started||closed)throw Error('The private match has not started.');
+   const links=target==null?[...members.values()].filter(member=>member.status==='Ready'):[members.get(target)];
+   if(links.some(member=>member?.status!=='Ready'))throw Error('This player is not in the match.');
+   for(const member of links)modLobbySend(member.link,'message',{from:'host',value});
+  },
+  close(){
+   if(closed)return;
+   closed=true;notice='Private lobby closed.';
+   for(const member of members.values()){
+    if(member.link.open)try{modLobbySend(member.link,'end',{reason:'The host closed the lobby.'})}catch{}
+    member.link.close();
+   }
+   members.clear();peer.destroy();modLobbyPublish(lobby);
+  }
+ };
+ function update(){
+  const {players}=lobby.state();
+  for(const member of members.values()){
+   if(member.authorized&&member.link.open)try{modLobbySend(member.link,'roster',{players})}catch{member.link.close()}
+  }
+  modLobbyPublish(lobby);
+  if(canStart()&&members.size===expected-1)lobby.start();
+ }
+ peer.on('connection',link=>{
+  if(closed||started||members.size>=maximum-1){link.close();return}
+  const id=makeInviteCode(12),member={id,name:'Party member',cosmetics:{},link,status:'Not installed',authorized:true};
+  members.set(id,member);
+  let expectedOffset=0,transferId;
+  function detach(){
+   if(!members.delete(id))return;
+   if(started)update();else party.leave('A party member left before the match started.');
+  }
+  link.on('close',detach);
+  link.on('error',()=>{link.close();detach()});
+  link.on('open',()=>{
+   try{modLobbySend(link,'offer',{root:root.id,mods,host,minimum,maximum,id});update()}
+   catch(error){party.leave(error.message)}
+  });
+  modLobbyPacket(link,async packet=>{
+   if(packet.kind==='decline'){party.leave('A party member declined the mod set.');return}
+   if(packet.kind==='accept'&&member.status==='Not installed'){
+    Object.assign(member,modLobbyPresence(packet.player));member.status='Downloading';update();return;
+   }
+   if(packet.kind==='chunk'&&member.status==='Downloading'){
+    const file=files.get(packet.id);
+    if(!file||!Number.isSafeInteger(packet.offset)||packet.offset<0||packet.offset>=file.size)throw Error('Invalid package download request.');
+    if(transferId!==packet.id){
+     if(packet.offset!==0||transferId&&expectedOffset<files.get(transferId).size)throw Error('Invalid package transfer order.');
+     transferId=packet.id;expectedOffset=0;
+    }
+    if(packet.offset!==expectedOffset)throw Error('Invalid package transfer offset.');
+    const bytes=new Uint8Array(await file.slice(expectedOffset,expectedOffset+modLobbyChunk).arrayBuffer());
+    expectedOffset+=bytes.length;
+    modLobbySend(link,'data',{id:transferId,offset:packet.offset,data:modLobbyBytes(bytes)});
+    return;
+   }
+   if(packet.kind==='ready'&&member.status==='Downloading'){
+    if(!Array.isArray(packet.hashes)||packet.hashes.length!==mods.length||
+     packet.hashes.some((hash,index)=>hash!==mods[index].hash))throw Error('The player has a mismatched mod set.');
+    member.status='Ready';update();
+    return;
+   }
+   if(packet.kind==='message'&&started&&member.status==='Ready'){modLobbyGamePacket(lobby,packet.value,id);return}
+   throw Error('Unexpected message in the private lobby.');
+  },error=>{notice=error.message;link.close();if(!started)party.leave(error.message);else detach()});
+ });
+ peer.on('error',()=>{if(!peer.open)lobby.close()});
+ return lobby;
+}
+function modLobbyOffer(packet){
+ const mods=packet.mods,ids=new Set();
+ if(!Array.isArray(mods)||!mods.length||mods.length>modLobbyMaxPacks||
+ !/^[A-Z0-9]{12}$/.test(packet.id)||!Number.isInteger(packet.minimum)||!Number.isInteger(packet.maximum)||
+ packet.minimum<1||packet.maximum>16||packet.minimum>packet.maximum)throw Error('Invalid private lobby offer.');
+ for(const item of mods){
+  if(!item||typeof item.id!=='string'||item.id.length>96||!conversionFormat.id.test(item.id)||ids.has(item.id)||!modLobbyHash.test(item.hash)||
+     !Number.isSafeInteger(item.bytes)||item.bytes<1||item.bytes>modPackages.maxBytes||typeof item.name!=='string'||item.name.length>160||
+     typeof item.author!=='string'||item.author.length>160||typeof item.version!=='string'||item.version.length>48||
+     !Array.isArray(item.permissions)||item.permissions.length>80||item.permissions.some(value=>typeof value!=='string'||value.length>300)){
+   throw Error('Invalid mod details in this invite.');
+  }
+  ids.add(item.id);
+ }
+ if(mods.reduce((total,item)=>total+item.bytes,0)>modPackages.maxBytes)throw Error('The lobby mod set exceeds the download limit.');
+ if(packet.root!==mods.at(-1).id)throw Error('This invite has an invalid root mod.');
+ return mods;
+}
+function checkModLobbyPackage(pack,item){
+ conversionFormat.validate(pack);
+ const resolved=modPackages.resolveContent(pack,conversionFormat.sections);
+ if(conversionFormat.hasStormfront(resolved))StormfrontData.applyPacks([resolved]);
+ if(pack.version!==4||!pack.hashes||pack.id!==item.id||pack.packageHash!==item.hash||
+  pack.name!==item.name||(pack.author||'')!==item.author||(pack.modVersion||'1.0.0')!==item.version||
+  JSON.stringify(modPermissions(pack).sort())!==JSON.stringify(item.permissions.slice().sort()))
+  throw Error('Package metadata or permissions did not match the offer for '+item.name+'.');
+ return modPackages.verify(pack);
+}
+async function joinModHost(party,snapshot,ui){
+ const peer=party.peer,link=peer.connect(),cancelInstall=new AbortController();
+ let timer,offer,mods,download,selected,started=false,closed=false,id,players=[],notice='Preparing the party match…';
+ const fail=reason=>{
+  if(closed)return;
+  closed=true;notice=reason;clearTimeout(timer);cancelInstall.abort();link.close();peer.destroy();
+  modLobbyPublish(lobby);ui.failure(reason);
+ };
+ const lobby={
+  role:'guest',render:ui.render,
+  state:()=>({role:'guest',started,closed,id,players,notice,
+   mods:mods?.map(({id:packId,name,version,hash})=>({id:packId,name,version,hash}))||[]}),
+  send(value,target){
+   if(!started||closed)throw Error('The private match has not started.');
+   if(target!=null&&target!=='host')throw Error('Guests send match messages to the host.');
+   modLobbySend(link,'message',{value});
+  },
+  close(){
+   if(link.open&&!started)try{modLobbySend(link,'decline')}catch{}
+   fail('Left the private lobby.');
+  }
+ };
+ function request(chunk){
+  modLobbySend(link,'chunk',{id:chunk.item.id,offset:chunk.offset});
+  clearTimeout(timer);
+  timer=setTimeout(()=>fail('The mod download timed out.'),20000);
+ }
+ async function next(){
+  // Once all files are verified, check the dependency graph before storing anything.
+  if(download.index===mods.length){
+   const set=download.set,lookup=new Map(set.map(pack=>[pack.id,pack]));
+   const ordered=await modPackages.order(set.at(-1),id=>lookup.get(id),conversionFormat.validate);
+   if(ordered.length!==set.length||ordered.some((pack,index)=>pack.id!==set[index].id))throw Error('The lobby sent an incomplete or mismatched mod set.');
+   if(!set.at(-1).multiplayer?.supported)throw Error('The lobby mod does not support private play.');
+   const combined=mergeModSet(set);
+   if(conversionFormat.hasStormfront(combined))StormfrontData.applyPacks([combined]);
+   if(closed)return;
+   await modDatabase.putSet(download.staged,cancelInstall.signal);
+   if(closed)return;
+   selected=set;
+   notice='Ready. Waiting for the host to start.';
+   modLobbySend(link,'ready',{hashes:mods.map(item=>item.hash)});modLobbyPublish(lobby);
+   return;
+  }
+  const item=mods[download.index];
+  const cached=download.cached.get(item.id);
+  if(cached){download.set.push(cached);download.index++;await next();return}
+  download.current={item,offset:0,parts:[]};request(download.current);
+ }
+ modLobbyPacket(link,async packet=>{
+  if(closed)return;
+  if(packet.kind==='offer'&&!offer){
+   mods=modLobbyOffer(packet);offer=packet;id=packet.id;clearTimeout(timer);
+   const cached=new Map(),replacements=new Set();
+   for(const item of mods){
+    const installed=await modDatabase.read(item.id);
+    if(installed){
+     try{await checkModLobbyPackage(installed,item);cached.set(item.id,installed)}
+     catch{replacements.add(item.id)}
+    }
+   }
+   if(closed)return;
+   notice='Your party is starting a private mod match.';
+   const accept=async share=>{
+    if(closed||download)return;
+    try{
+     download={index:0,cached,staged:[],set:[]};
+     modLobbySend(link,'accept',{player:modLobbyPlayer(snapshot,share)});
+     notice=cached.size===mods.length?'Checking installed packs…':'Downloading mods…';
+     ui.progress(notice);await next();
+    }catch(error){fail(error.message)}
+   };
+   if(cached.size===mods.length)await accept(false);
+   else ui.offer(mods,cached,replacements,notice,accept,()=>lobby.close());
+   return;
+  }
+  if(packet.kind==='data'&&download?.current){
+   const chunk=download.current;
+   const expected=Math.min(modLobbyChunk,chunk.item.bytes-chunk.offset);
+   if(packet.id!==chunk.item.id||packet.offset!==chunk.offset||typeof packet.data!=='string'||
+      packet.data.length!==Math.ceil(expected/3)*4)throw Error('Invalid chunk in the mod download.');
+   const bytes=Uint8Array.from(atob(packet.data),char=>char.charCodeAt(0));
+   if(bytes.length!==expected)throw Error('Incorrect chunk size in the mod download.');
+   chunk.parts.push(bytes);chunk.offset+=bytes.length;
+   ui.progress('Downloading '+chunk.item.name+' · '+modLobbySize(chunk.offset)+' / '+modLobbySize(chunk.item.bytes));
+   if(chunk.offset<chunk.item.bytes){setTimeout(()=>{if(!closed)request(chunk)},85);return}
+   clearTimeout(timer);
+   const pack=await modPackages.read(new Blob(chunk.parts));
+   await checkModLobbyPackage(pack,chunk.item);
+   if(closed)return;
+   download.staged.push(pack);download.set.push(pack);
+   download.current=null;download.index++;await next();return;
+  }
+  if(packet.kind==='roster'){
+   if(!Array.isArray(packet.players)||packet.players.length>16)throw Error('Invalid private lobby roster.');
+   players=packet.players.map(player=>{
+    if(typeof player.id!=='string'||!['Connecting','Not installed','Downloading','Ready'].includes(player.status))throw Error('Invalid lobby player.');
+    return {id:player.id,...modLobbyPresence(player),status:player.status};
+   });
+   modLobbyPublish(lobby);return;
+  }
+  if(packet.kind==='start'&&selected){
+   if(started)return;
+   started=true;notice='Private match in progress.';modLobbyPublish(lobby);
+   ui.start(selected,lobby);return;
+  }
+  if(packet.kind==='end'){fail(typeof packet.reason==='string'?packet.reason:'The host closed the lobby.');return}
+  if(packet.kind==='message'&&started){modLobbyGamePacket(lobby,packet.value,'host');return}
+  throw Error('Unexpected party match message ('+packet.kind+').');
+ },error=>fail(error.message));
+ timer=setTimeout(()=>fail('The party match did not open. Return to the party and try again.'),30000);
+ peer.on('error',()=>fail('Could not connect to the private mod lobby.'));
+ link.on('error',()=>fail('The private lobby connection failed.'));
+ link.on('close',()=>fail(started?'The host left the private match.':'The host closed the private lobby.'));
+ return lobby;
+}
+
+function bindModLobbyUI(){
+ const panel=document.querySelector('#mod-lobby'),status=document.querySelector('#mod-lobby-status');
+ const actions=document.querySelector('#mod-lobby-actions'),offer=document.querySelector('#mod-lobby-offer');
+ const roster=document.querySelector('#mod-lobby-roster');
+ const trigger=document.querySelector('#mod-lobby-trigger'),share=document.querySelector('#mod-lobby-share');
+ const shareRow=share.closest('label');
+ const button=(label,run)=>{
+  const element=document.createElement('button');element.type='button';element.textContent=label;element.onclick=run;return element;
+ };
+ const show=()=>{if(!panel.open)panel.showModal()};
+ const banner=message=>{status.textContent=message};
+ const bytes=item=>modLobbySize(item.bytes);
+ let current,failed=false;
+ trigger.onclick=show;
+ document.querySelector('#mod-lobby-done').onclick=()=>panel.close();
+ function render(state){
+  if(state.notice)banner(state.notice);
+  roster.replaceChildren();
+  for(const player of state.players){
+   const row=document.createElement('li'),text=document.createElement('span');
+   text.textContent=player.name+' · '+player.status;row.append(text);
+   roster.append(row);
+  }
+  if(state.started&&panel.open)panel.close();
+ }
+ function updateContent(mods,cached,replacements,notice,accept,cancel){
+  failed=false;show();banner(notice);offer.replaceChildren();actions.replaceChildren();
+  const title=document.createElement('p');
+  const missing=mods.filter(item=>!cached.has(item.id));
+  title.textContent=missing.length?'Download size '+modLobbySize(missing.reduce((total,item)=>total+item.bytes,0)):'All required mods are installed.';
+  offer.append(title);
+  for(const item of mods){
+   const details=document.createElement('details'),label=document.createElement('summary'),line=document.createElement('p'),hash=document.createElement('code');
+   label.textContent=item.name+' '+item.version+(item.author?' · '+item.author:'')+
+    (cached.has(item.id)?' · Installed':' · '+bytes(item)+(replacements.has(item.id)?' · Replaces your installed version':''));
+   line.append('Permissions ');
+   for(const [index,permission] of item.permissions.entries()){
+    if(index)line.append(' · ');
+    if(permission.startsWith('network:')||['raw-engine-patches','engine-hooks','unsafe-balance','shaders','profile:import'].includes(permission)){
+     const highlighted=document.createElement('strong');highlighted.textContent=permission;line.append(highlighted);
+    }else line.append(permission);
+   }
+   hash.textContent=item.hash;
+   details.append(label,line,hash);offer.append(details);
+  }
+  shareRow.hidden=false;
+  const approve=button(missing.length?'Download and Join':'Join',()=>{
+   approve.disabled=true;shareRow.hidden=true;accept(share.checked);
+  });
+  actions.append(approve,button('Cancel',cancel));
+ }
+ return {
+  render,
+  async host(set,snapshot,party){
+   trigger.hidden=false;show();banner('Preparing the party match…');
+   actions.replaceChildren(button('Return to party',()=>party.leave('The leader cancelled the mod match.')));
+   try{
+    current=await createModHost(set,snapshot,party,render);
+    modLobby=current;current.bridge=modLobbyBridge;
+    const names=document.createElement('p');
+    names.textContent=set.map(pack=>pack.name+' '+(pack.modVersion||'1.0.0')).join(' · ');offer.append(names);
+    banner('Waiting for every party member to be ready.');modLobbyPublish(current);party.announce();
+   }catch(error){party.leave(error.message)}
+  },
+  async join(party,snapshot){
+   show();trigger.hidden=false;banner('Preparing the party match…');
+   actions.replaceChildren(button('Return to party',()=>party.leave()));
+   try{
+    current=await joinModHost(party,snapshot,{
+     render,offer:updateContent,progress:banner,
+     failure(reason){
+      failed=true;party.leave(reason);
+     },
+     start(set,lobby){
+      if(failed)return;
+      actions.replaceChildren(button('Return to party',()=>party.leave()));
+      offer.replaceChildren();panel.close();openConversion({set,snapshot,party});
+     }
+    });
+    modLobby=current;
+   }catch(error){banner(error.message)}
+  }
+ };
+}
+let modLobbyBridge=null;
+const modBudgetLimits={entities:1000,triangles:2000000,drawCalls:2000,textureMemoryMB:512,audioMemoryMB:128,scriptTimeMs:17};
+const modBudgetLabels={entities:'Entities',triangles:'Triangles per frame',drawCalls:'Draw calls per frame',
+ textureMemoryMB:'Textures (MiB)',audioMemoryMB:'Audio (MiB)',scriptTimeMs:'Frame script time (ms)'};
+function bindModBudget(){
+ const details=document.querySelector('#conversion-budget'),form=document.querySelector('#mod-budget-form');
+ const entries=document.querySelector('#mod-budget-fields'),status=document.querySelector('#mod-budget-status');
+ const storageKey='sd-mod-performance-caps';
+ let saved;
+ try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{saved={}}
+ const values=input=>Object.fromEntries(Object.entries(modBudgetLimits).flatMap(([key,max])=>
+  Number.isSafeInteger(input?.[key])&&input[key]>=1&&input[key]<=max?[[key,input[key]]]:[]));
+ const caps=values(saved);
+ if(!details.hidden)return caps;
+ details.hidden=false;
+ for(const [key,maximum] of Object.entries(modBudgetLimits)){
+  const label=document.createElement('label'),field=document.createElement('input');
+  label.textContent=modBudgetLabels[key];field.name=key;field.type='number';field.min='1';field.max=String(maximum);
+  field.placeholder=String(maximum);field.value=caps[key]??'';label.append(field);entries.append(label);
+ }
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const custom=values(Object.fromEntries(Array.from(new FormData(form),([key,value])=>[key,Number(value)])));
+  try{localStorage.setItem(storageKey,JSON.stringify(custom));status.textContent='Saved. Applies the next time you enable or join a mod.'}
+  catch{status.textContent='Could not save your performance caps.'}
+ };
+ return caps;
+}
+
+async function openConversion(options={}){
  const status=document.querySelector('#conversion-status');
  const frame=document.querySelector('#conversion-frame');
  try{
-  const id=location.hash.slice(1);
-  if(!conversionFormat.id.test(id))throw new Error('Choose a full conversion from Mods.');
-  const pack=conversionFormat.validate(await modDatabase.read(id));
-  if(!conversionFormat.hasGame(pack))throw new Error('This mod adds content to Spartan Drill. Enable it from Mods.');
-  if(new URLSearchParams(location.search).get('resumeMod')==='1')document.querySelector('#conversion-exit').href='index.html?sdMod=1&mods=1';
-  const engine=conversionFormat.hasEngine(pack)?await prepareEngine(pack,status):null;
-  const connections=conversionFormat.connections(pack.connections);
-  const dependencies=engine?.v3?engineDependencies.slice(0,1):engineDependencies;
+  const hash=location.hash.slice(1),params=new URLSearchParams(location.search);
+  let {party,snapshot}=options;
+  if(hash==='party'&&!party&&parent!==window)party=parent.SDPartyMods?.get(window);
+  if(hash==='party'&&!party)throw Error('This party match has ended.');
+  if(party&&!snapshot)snapshot=structuredClone(party.snapshot);
+  if(!snapshot)try{
+   const ticket=JSON.parse(sessionStorage.getItem(modProfileKey)||'null');
+   if(ticket?.id===hash)snapshot=ticket.snapshot;
+  }catch{}
+  if(party&&!party.host&&!options.set){
+   status.hidden=true;bindModLobbyUI().join(party,snapshot);return;
+  }
+  const id=options.set?.at(-1).id||party?.set?.at(-1).id||hash;
+  if(!conversionFormat.id.test(id))throw Error('Enable a pack from Mods.');
+  const partySet=options.set||(party?.set?structuredClone(party.set):null);
+  const stored=partySet?.at(-1)||await modDatabase.read(id);
+  if(!stored)throw Error('This mod is no longer installed.');
+  if(stored.version>1)conversionFormat.validate(stored);
+  const set=partySet||(stored.version===4?await modPackages.order(stored,modDatabase.read,conversionFormat.validate):[stored]);
+  const pack=mergeModSet(set);
+  const warnings=[];
+  for(const item of set){
+   if(!item.engineVersion)continue;
+   try{
+    if(!modPackages.matches('4.0.0',item.engineVersion))warnings.push(item.name+' targets engine '+item.engineVersion+'.');
+   }catch(error){warnings.push(error.message)}
+  }
+  const hasStormfront=conversionFormat.hasStormfront(pack);
+  if(hasStormfront)StormfrontData.applyPacks([pack]);
+  const stormfront=params.get('stormfront')==='1'&&hasStormfront||hasStormfront&&
+   !pack.entry&&!conversionFormat.includesEngine(pack)&&!conversionFormat.hasNative(pack);
+  const engine=pack.version<4&&pack.entry&&!conversionFormat.hasEngine(pack)&&!stormfront?null:await prepareEngine(pack,status,stormfront);
+  const budgetCaps=pack.version>=4?bindModBudget():{};
+  const origins=conversionFormat.connections(pack.version===4?modPackages.declaredOrigins(pack):pack.connections);
+  const permissions=modPermissions(pack);
+  const dependencies=engine?engineDependencies:[];
   const policy=[
-   "default-src 'none'","script-src 'unsafe-inline' 'unsafe-eval' blob: data:"+(engine?' '+dependencies.join(' '):''),
+   "default-src 'none'","script-src 'unsafe-inline' 'unsafe-eval' blob: data: "+dependencies.join(' '),
    "style-src 'unsafe-inline' blob: data:","img-src blob: data:","media-src blob: data:",
    "font-src blob: data:","worker-src blob: data:","frame-src blob: data:",
-   "connect-src "+["blob:","data:",...connections].join(' '),"base-uri 'none'","form-action 'none'"
+   "connect-src "+["blob:","data:",...origins].join(' '),"base-uri 'none'","form-action 'none'"
   ].join('; ');
   document.title=pack.name+' · Spartan Drill Mods';
+  document.querySelector('#conversion-name').textContent=set.map(item=>item.name).join(' + ');
+  document.querySelector('#conversion-warning').textContent=warnings.join(' ');
+  document.querySelector('#conversion-permissions').textContent=permissions.join(' · ');
   frame.title=pack.name;
+  const exit=document.querySelector('#conversion-exit');
+  const leave=()=>{
+   if(party)party.leave();
+   else location.assign(exit.href);
+  };
+  if(party){
+   exit.textContent='Back to Party';
+   exit.onclick=event=>{event.preventDefault();leave()};
+   if(party.host&&!options.set)bindModLobbyUI().host(set,snapshot,party);
+  }
   function ready(event){
    if(event.source!==frame.contentWindow||event.origin!=='null'||event.data?.type!=='sd-conversion-ready')return;
    removeEventListener('message',ready);
    const channel=new MessageChannel();
-   let saving=false;
-   // Only this port can access the save for this pack. The caller supplies no destination or storage key.
+   let saving=false,imported=false;
+   // The guest cannot address stock storage or another mod's saves through this port.
    channel.port1.onmessage=async({data})=>{
+    if(data?.type==='budget-warning'){
+     const {key,usage}=data.value||{};
+     if(Object.hasOwn(modBudgetLabels,key)&&Number.isFinite(usage)&&usage>=0){
+      document.querySelector('#mod-budget-status').textContent=modBudgetLabels[key]+' exceeded ('+usage+').';
+     }
+     return;
+    }
     if(!data||!Number.isSafeInteger(data.id))return;
-    const {id:request,type,value}=data;
-    if(!['load','save','clear'].includes(type))return;
+    const {id:request,type,value,key}=data;
+    if(type==='lobby-send'){
+     try{
+      if(!modLobby)throw Error('Create or join a private lobby first.');
+      modLobby.send(value,key);
+      channel.port1.postMessage({id:request});
+     }catch(error){channel.port1.postMessage({id:request,error:error.message})}
+     return;
+    }
+    if(type==='exit'){leave();return}
+    if(type==='stormfront'&&hasStormfront&&!stormfront){
+     const url=new URL(location.href);url.searchParams.set('stormfront','1');location.replace(url);return;
+    }
+    if(!['load','save','clear','import-profile'].includes(type))return;
     if(saving){channel.port1.postMessage({id:request,error:'Wait for the previous mod save operation.'});return}
     saving=true;
     try{
-     const result=type==='load'?await modDatabase.load(id):type==='save'?await modDatabase.save(id,value):await modDatabase.clear(id);
-     channel.port1.postMessage({id:request,value:type==='load'?result:undefined});
+     let result;
+     if(type==='import-profile'){
+      const allowed=['name','levelBadge','owned','equipped','loadouts','unlocked','settings'];
+      if(imported||!permissions.includes('profile:import')||!snapshot||!Array.isArray(value)||
+       value.some(field=>!allowed.includes(field))||!value.length)throw Error('This profile import is unavailable.');
+      const fields=[...new Set(value)];
+      if(!confirm(pack.name+' wants to copy these profile fields into this mod: '+fields.join(', ')+'. Allow once?'))
+       throw Error('The player declined profile import.');
+      result=Object.fromEntries(fields.map(field=>[field,snapshot.profile[field]]));
+      imported=true;
+     }else{
+      if(key!==undefined&&(!Array.isArray(key)||key.length!==2||!['mod','player','match'].includes(key[0])||
+       typeof key[1]!=='string'||!key[1].length||key[1].length>200))throw Error('Invalid mod save scope.');
+      const scopedKey=key===undefined?id:[id,...key];
+      result=type==='load'?await modDatabase.load(scopedKey):type==='save'?await modDatabase.save(scopedKey,value):await modDatabase.clear(scopedKey);
+      if(type!=='load')result=undefined;
+     }
+     channel.port1.postMessage({id:request,value:result});
     }catch(error){channel.port1.postMessage({id:request,error:error.message||'Mod save failed.'})}
     finally{saving=false}
    };
-   addEventListener('pagehide',()=>channel.port1.close(),{once:true});
-   frame.contentWindow.postMessage({type:'sd-conversion-start',pack,policy,engine},'*',[channel.port2]);
+   modLobbyBridge=(event,value)=>channel.port1.postMessage({event,value});
+   if(modLobby)modLobby.bridge=modLobbyBridge;
+   addEventListener('pagehide',()=>{modLobby?.close();channel.port1.close();modLobbyBridge=null},{once:true});
+   addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
+   const {files,...manifest}=pack;
+   frame.contentWindow.postMessage({type:'sd-conversion-start',pack:engine?manifest:{...manifest,files},policy,engine,snapshot,origins,budgetCaps,lobby:modLobby?.state()||null},'*',[channel.port2]);
    status.hidden=true;
   }
   addEventListener('message',ready);
@@ -900,7 +1831,7 @@ const modKit = (() => {
   }
  }
  function validate(pack){
-  if([2,3].includes(pack?.version)){
+  if([2,3,4].includes(pack?.version)){
    for(const key of conversionFormat.sections){
     if(hasOwn(pack,key))check(pack[key],schema.properties[key],'mod.'+key);
    }
@@ -1201,6 +2132,89 @@ function modZombiePlaylist(){
  const game=modPlaylists.get($('#mod-zplaylist').value);
  if(game)selectZMap(game.map);
 }
+function modInstallHooks(){
+ if(!window.__sdInstallModHooks)return;
+ const targets={
+  'world.startGame':[()=>startGame,fn=>{startGame=fn}],
+  'world.endGame':[()=>endGame,fn=>{endGame=fn}],
+  'world.buildWeapon':[()=>buildGun,fn=>{buildGun=fn}],
+  'world.buildOperator':[()=>mkHuman,fn=>{mkHuman=fn}],
+  'systems.damagePlayer':[()=>hurt,fn=>{hurt=fn}],
+  'systems.throwEquipment':[()=>throwG,fn=>{throwG=fn}],
+  'interface.showPause':[()=>showPause,fn=>{showPause=fn}]
+ };
+ const installed=new Map();
+ function add(name,phase,callback){
+  if(!Object.hasOwn(targets,name)||typeof callback!=='function')throw Error('Unknown hook or invalid callback for '+name+'.');
+  if(!installed.has(name)){
+   const [get,set]=targets[name],original=get(),stack={before:new Set(),after:new Set(),replace:new Set()};
+   set(function(...args){
+    for(const fn of stack.before)fn.call(this,...args);
+    const call=[...stack.replace].reduceRight((next,fn)=>(...values)=>fn.call(this,next,...values),original.bind(this));
+    const value=call(...args);
+    for(const fn of stack.after)fn.call(this,value,...args);
+    return value;
+   });
+   installed.set(name,stack);
+  }
+  const callbacks=installed.get(name)[phase];
+  callbacks.add(callback);
+  return ()=>callbacks.delete(callback);
+ }
+ window.__sdInstallModHooks(Object.freeze({
+  version:1,names:Object.freeze(Object.keys(targets)),
+  before:(name,callback)=>add(name,'before',callback),after:(name,callback)=>add(name,'after',callback),
+  replace:(name,callback)=>add(name,'replace',callback)
+ }));
+}
+function modApplyOverrides(pack){
+ const tables={weapon:W,map:MAPS,mode:MODES,attachment:A,perk:K,throwable:GR,operator:OPERATORS,
+  streak:STK,'zombie-perk':PERKS,'calling-card':IDR_CARDS,emblem:IDR_PRESETS};
+ const lookup=id=>{
+  const split=id.indexOf(':'),kind=id.slice(0,split),key=id.slice(split+1);
+  return [Object.hasOwn(tables,kind)?tables[kind]:null,key];
+ };
+ function applyPointer(value,edit,parts){
+  if(!value||typeof value!=='object')throw Error('Override path '+edit.path+' traverses a non-object value.');
+  const [segment,...rest]=parts,array=Array.isArray(value);
+  if(['__proto__','constructor','prototype'].includes(segment))throw Error('Invalid override path '+edit.path+'.');
+  const index=array?(segment==='-'?value.length:Number(segment)):segment;
+  if(array&&(segment!=='-'&&!/^(0|[1-9][0-9]*)$/.test(segment)||index>value.length))
+   throw Error('Invalid array index in '+edit.path+'.');
+  const needsExisting=rest.length||edit.op!=='add';
+  if(needsExisting&&!Object.hasOwn(value,index))throw Error('Missing override path '+edit.path+'.');
+  const copy=array?value.slice():{...value};
+  if(rest.length)copy[index]=applyPointer(value[index],edit,rest);
+  else if(edit.op==='remove'){if(array)copy.splice(index,1);else delete copy[index]}
+  else if(edit.op==='add'&&array)copy.splice(index,0,edit.value);
+  else copy[index]=edit.value;
+  return copy;
+ }
+ for(const change of pack.overrides||[]){
+  const {override,op='replace'}=change,[table,key]=lookup(override);
+  const stock=table&&Object.hasOwn(table,key)?table[key]:undefined;
+  if(op==='remove'){
+   if(table)delete table[key];else SpartanMod.content.remove(override);
+   continue;
+  }
+  let data=change.value;
+  if(change.with){
+   const [source,name]=lookup(change.with);
+   data=SpartanMod.content.get(change.with)??(source&&Object.hasOwn(source,name)?source[name]:undefined);
+   if(data===undefined)throw Error('Unknown override source '+change.with+'.');
+  }
+  if(op==='patch'){
+   data=change.patches.reduce((value,edit)=>applyPointer(value,edit,edit.path.slice(1).split('/').map(part=>part.replace(/~1/g,'/').replace(/~0/g,'~'))),
+    stock??SpartanMod.content.get(override));
+  }else if(op==='merge'){
+   const original=stock??SpartanMod.content.get(override);
+   if(!original||typeof original!=='object'||!data||typeof data!=='object')throw Error('Cannot merge non-object entry '+override+'.');
+   data={...original,...data};
+  }
+  if(table)Object.defineProperty(table,key,{value:data,writable:true,enumerable:true,configurable:true});
+  else SpartanMod.content.set(override,data);
+ }
+}
 function modInstall(pack){
  activeMod=pack;
  installModWeapons(pack.weapons||[]);
@@ -1219,23 +2233,12 @@ function modInstall(pack){
    modeLabels[key]=game.name;
   }
  }
- if(conversionFormat.hasGame(pack)){
-  for(const button of $$('.mod-play')){
-   button.textContent='Play '+pack.name;
-   button.onclick=()=>launchModGame(pack);
-   button.hidden=false;
-  }
- }
  $('#go').textContent='Play local';
  $('#hmp .home-mode > span').textContent='Local arena matches with bots';
  $('#hz .home-mode > span').textContent='Solo survival';
  $('#mod-zops').hidden=zombies.options.length<2;
  zombies.onchange=modZombiePlaylist;
  $('#md').replaceChildren();$('#mp').replaceChildren();
- for(const status of $$('.mod-active-status')){
-  status.textContent='Mods loaded';
-  status.hidden=false;
- }
 }
 
 if(window.SD_MOD_SESSION){
@@ -1259,38 +2262,244 @@ if(window.SD_MOD_SESSION){
  };
 }
 
-const stormfrontModKey='sd-stormfront-enabled';
-function stormfrontModIds(){
- try{return JSON.parse(localStorage.getItem(stormfrontModKey)||'[]').filter(id=>typeof id==='string').slice(0,12)}catch{return []}
-}
-async function stormfrontMods(){
- const files=await Promise.all(stormfrontModIds().map(id=>modDatabase.read(id)));
- return files.filter(pack=>conversionFormat.hasStormfront(pack));
-}
-const modLaunchKey='sd-mod-launch-v1';
-function modPageURL(active){
- const url=new URL(location.href);
- url.searchParams.delete('sdMod');
- url.searchParams.set('mods','1');
- if(active)url.searchParams.set('sdMod','1');
- if($('#menu').style.display==='block')url.searchParams.set('modMenu',app);
- return url;
-}
-function modSetActive(pack,persisted){
- if(pack)sessionStorage.setItem(modLaunchKey,JSON.stringify(persisted?pack.id:pack));
- else sessionStorage.removeItem(modLaunchKey);
- location.replace(modPageURL(!!pack));
-}
-
 function validateInstalledMod(pack){
- if([2,3].includes(pack?.version))conversionFormat.validate(pack);
- return modKit.validate(pack);
+ if(pack?.version>1)conversionFormat.validate(pack);
+ const resolved=modPackages.resolveContent(pack,conversionFormat.sections);
+ if(conversionFormat.hasStormfront(resolved))StormfrontData.applyPacks([resolved]);
+ return modKit.validate(resolved);
 }
-function launchModGame(pack){
+function modProfileSnapshot(){
+ const weapons=Object.keys(W).filter(key=>!key.startsWith('mod:')&&unlocked(key));
+ const attachments=Object.keys(A).filter(unlocked),perks=Object.keys(K).filter(unlocked);
+ const keysOnly=(values,keys)=>Array.isArray(values)?values.filter(key=>keys.includes(key)):[];
+ const setup=value=>({
+  p:weapons.includes(value?.p)?value.p:'AR',s:weapons.includes(value?.s)?value.s:null,
+  pa:keysOnly(value?.pa,attachments),sa:keysOnly(value?.sa,attachments),
+  pk:keysOnly(value?.pk,perks),g:Object.hasOwn(GR,value?.g)&&unlocked(value.g)?value.g:null
+ });
+ const classes=LSL.slots.map((slot,i)=>slot?.L?{name:'Class '+(i+1),setup:setup(slot.L)}:null).filter(Boolean);
+ const identity=idrLocal(),owned={
+  camos:Object.fromEntries(Object.keys(W).filter(key=>!key.startsWith('mod:')).map(key=>[key,allCamos(key)
+   .filter(camo=>camo.ok).map(camo=>({id:camo.n,color:camo.c,style:camo.s||'mp',animated:!!camo.anim}))
+   .concat(Object.entries(PASS_FINISHES).filter(([id,finish])=>finish.weapon?finish.weapon===key&&passOwns('blueprint',id):passOwns('camo',id))
+    .map(([id,finish])=>({id:'pass/'+id,color:finish.colors?.[0]||'#bdc4c5',style:'season'})))])),
+  operators:Object.keys(OPERATORS).filter(id=>lockerOwns('operator',id)),
+  cards:Object.keys(IDR_CARDS).filter(id=>idrCardProgress(id).unlocked),
+  emblems:Object.keys(IDR_PRESETS).filter(idrEmblemUnlocked),
+  season:Object.fromEntries(['charm','tracer','title','emote','blueprint','camo'].map(kind=>[kind,[...new Set(PASS_TRACK.flatMap(t=>[
+   t.free,t.premium,...t.bonus
+  ]).filter(item=>item?.[0]===kind&&passOwns(kind,item[1])).map(item=>item[1]))]]))
+ };
+ const equipped={...identity,camos:Object.fromEntries(Object.keys(owned.camos).map(key=>{
+  const finish=passWeaponData(key)?'pass/'+pass.blueprints[key]:passOwns('camo',pass.finish)?'pass/'+pass.finish:prof.camo[key];
+  return [key,owned.camos[key].some(camo=>camo.id===finish)?finish:null];
+ }))};
+ const fov=Number($('#fv').value),sensitivity=Number($('#sn').value),aimAssist=$('#aa').value;
+ const settings={fov,sensitivity,aimAssist,keybinds:Object.fromEntries(Object.entries(BIND).filter(([,code])=>typeof code==='string')),
+  aim:{ads:aimOptions.ads,color:aimOptions.color,size:aimOptions.size},
+  audio:{master:vol,...Object.fromEntries(['effects','ambience','captions'].map(key=>[key,PlayerAudio.get(key)]))},
+  graphics:{quality:LX.q,brightness:LX.bright,motionBlur:!!LX.mblur}};
+ const name=$('#nm').value.trim().slice(0,12)||'Player';
+ const profile={name,levelBadge:{level:prof.master?prof.ml:prof.lvl,prestige:prof.pres,master:!!prof.master},
+  owned,equipped,loadouts:[{name:'Active',setup:setup(L)},...classes],unlocked:{weapons,attachments,perks},settings};
+ const stockSettings={
+  'sdrill-name':name,'sdrill-gfx':LX.q,'sdrill-bright':String(LX.bright),'sdrill-mblur':LX.mblur?'1':'0','sdrill-vol':String(vol),
+  'sd-keys':JSON.stringify(settings.keybinds),'sd-audio-options':JSON.stringify(settings.audio),'sd-aim-options':JSON.stringify(settings.aim),
+  'sd-load':JSON.stringify({L:profile.loadouts[0].setup,sn:String(sensitivity),fv:String(fov),aa:aimAssist}),
+  'sd-slots':JSON.stringify(classes.map(item=>({L:item.setup}))),
+  'sd-identity':JSON.stringify(identity)
+ };
+ return {profile,stockSettings};
+}
+function enableInstalledMod(pack){
  const launch=new URL('conversion.html',location.href);
  launch.hash=pack.id;
- if(activeMod)launch.searchParams.set('resumeMod','1');
+ sessionStorage.setItem(modProfileKey,JSON.stringify({id:pack.id,snapshot:modProfileSnapshot()}));
  location.assign(launch);
+}
+let selectedPartyMod=null,partyModLaunch=null,partyModOpening=false;
+function modPartyLabel(){return partyActive&&isHost?selectedPartyMod?.name:''}
+function modPartyLinks(){
+ return conns.filter(link=>link.vf&&link.open&&!link.blocked&&Object.hasOwn(names,link.peer));
+}
+function modPartyMounted(){return !!partyModLaunch}
+function modPartyButton(){
+ const button=$('#party-private-match');
+ if(button)button.textContent=modPartyLabel()?'Start private match':'Private match';
+}
+function modPartyExit(message='',notify=true){
+ const session=partyModLaunch;
+ if(!session)return;
+ partyModLaunch=null;partyModOpening=false;
+ if(notify&&session.host){
+  for(const link of session.members.values())sendMatchPacket(link,{t:'party-mod-end',match:session.id});
+ }else if(notify&&!session.host){
+  for(const link of session.members.values())sendMatchPacket(link,{t:'party-mod-link',match:session.id,action:'close'});
+ }
+ session.peer.end();
+ session.frame.remove();
+ delete window.SDPartyMods;
+ document.body.classList.remove('party-mod-active');
+ $('#home').inert=false;$('#menu').inert=false;
+ if(partyActive){partyStatus(message||'Party ready for another match.');openGameParty()}
+}
+function modPartyConnectionLost(connection){
+ const session=partyModLaunch;
+ if(!session||!session.members.has(connection.peer))return;
+ if(!session.host)modPartyExit('The leader left the private match.',false);
+ else if(!session.started)modPartyExit('A party member disconnected before the match started.');
+ else session.peer.disconnect(connection.peer);
+}
+function modPartyReset(){
+ selectedPartyMod=null;partyModOpening=false;
+ if(partyModLaunch)modPartyExit('',false);
+}
+function modPartyOpen({id,members,set,host,expected}){
+ const frame=document.createElement('iframe');
+ frame.className='party-mod-frame';frame.title='Private mod match';
+ frame.allow='gamepad; autoplay';frame.src='conversion.html#party';
+ const session={id,members,host,expected,set,frame,announced:false,snapshot:modProfileSnapshot()};
+ const channels=new Map();
+ const emitters=new RelayEvents();
+ const classify=(connection,action,raw)=>sendMatchPacket(connection,{t:'party-mod-link',match:id,action,raw});
+ function linkFor(connection){
+  const events=new RelayEvents(),link={
+   peer:connection.peer,open:true,
+   on:(name,fn)=>{events.on(name,fn);return link},
+   send(raw){if(link.open)classify(connection,'data',raw)},
+   close(){if(!link.open)return;classify(connection,'close');detach()},
+   receive:raw=>events.emit('data',raw),connected:()=>events.emit('open')
+  };
+  function detach(){
+   if(!link.open)return;
+   link.open=false;channels.delete(connection.peer);events.emit('close');
+  }
+  channels.set(connection.peer,{link,detach});
+  return link;
+ }
+ const peer={
+  on:(name,fn)=>{emitters.on(name,fn);return peer},
+  connect(){
+   const connection=members.values().next().value,link=linkFor(connection);
+   queueMicrotask(()=>{if(link.open)classify(connection,'open')});return link;
+  },
+  receive(connection,action,raw){
+   if(members.get(connection.peer)!==connection)return;
+   const channel=channels.get(connection.peer);
+   if(action==='open'&&host&&!channel){
+    const link=linkFor(connection);emitters.emit('connection',link);link.connected();
+   }else if(action==='data')channel?.link.receive(raw);
+   else if(action==='close')channel?.detach();
+  },
+  disconnect(id){channels.get(id)?.detach()},
+  end(){for(const channel of channels.values())channel.detach()},
+  destroy(){peer.end()}
+ };
+ session.peer=peer;
+ partyModLaunch=session;
+ window.SDPartyMods={
+  get(source){
+   if(source!==frame.contentWindow||partyModLaunch!==session)return null;
+   return {host,expected,peer,set,snapshot:session.snapshot,markStarted(){session.started=true},
+    announce(){
+     if(!host||session.announced||partyModLaunch!==session)return;
+     session.announced=true;
+     for(const connection of members.values())sendMatchPacket(connection,{t:'party-mod-launch',match:id,expected});
+    },
+    leave(message){if(partyModLaunch===session)modPartyExit(message)}
+   };
+  }
+ };
+ for(const dialog of [$('#game-party'),$('#mods-panel')])if(dialog.open)dialog.close();
+ document.exitPointerLock?.();
+ document.body.classList.add('party-mod-active');
+ $('#home').inert=true;$('#menu').inert=true;
+ document.body.append(frame);
+}
+async function startPartyMod(){
+ if(!modPartyLabel()||!privatePartyReady()||partyModOpening||partyModLaunch||run||netOn)return false;
+ partyModOpening=true;
+ const token=selectedPartyMod;
+ try{
+  const raw=await modDatabase.read(token.id);
+  if(!raw?.multiplayer?.supported)throw Error('This mod does not support private multiplayer.');
+  const set=await modPackages.order(raw,modDatabase.read,conversionFormat.validate);
+  const links=modPartyLinks(),expected=links.length+1;
+  if(!partyActive||!isHost||selectedPartyMod!==token||netOn||run)return false;
+  if(expected<(raw.multiplayer.minPlayers??1)||expected>(raw.multiplayer.maxPlayers??16))
+   throw Error('This mod supports '+(raw.multiplayer.minPlayers??1)+'–'+(raw.multiplayer.maxPlayers??16)+' players.');
+  if(!links.length)throw Error('Invite at least one player to the party.');
+  clearMatchSearch();
+  modPartyOpen({id:crypto.randomUUID(),members:new Map(links.map(link=>[link.peer,link])),expected,set,host:true});
+  return true;
+ }catch(error){partyStatus(error.message);return false}
+ finally{partyModOpening=false}
+}
+function receivePartyMod(data,connection){
+ if(!partyActive||!connection.vf||connection.blocked||
+    typeof data.match!=='string'||!/^[a-f0-9-]{36}$/.test(data.match))return;
+ const session=partyModLaunch;
+ if(data.t==='party-mod-launch'){
+  if(session||isHost||connection.peer!==hostPid||run||netOn||!Number.isInteger(data.expected)||data.expected<2||data.expected>4)return;
+  clearMatchSearch();
+  modPartyOpen({id:data.match,members:new Map([[connection.peer,connection]]),expected:data.expected,host:false});
+ }else if(session?.id===data.match&&session.members.has(connection.peer)){
+  if(data.t==='party-mod-end'&&!isHost&&connection.peer===hostPid)modPartyExit('The private mod match ended.',false);
+  if(data.t==='party-mod-link'&&['open','data','close'].includes(data.action)){
+   if(data.action==='data'&&(typeof data.raw!=='string'||data.raw.length>48000))return;
+   session.peer.receive(connection,data.action,data.raw);
+  }
+ }
+}
+
+function modAuthorPrompt(){
+ const schema=conversionFormat.authorSchema(modKit.schema);
+ const mapFields=Object.fromEntries(Object.entries(MAPS).map(([id,map])=>[id,
+  Object.fromEntries(Object.entries(map).filter(([,value])=>typeof value==='number'||typeof value==='string'||typeof value==='boolean'))
+ ]));
+ const catalogue={
+  W,primaryWeaponIds:PRI,secondaryWeaponIds:SEC,botWeaponIds:BOTGUNS,unlockLevels:UNL,attachmentDefinitions:A,perks:K,
+  throwables:GR,modes:MODES,playlistKinds,maps:mapFields,operators:Object.fromEntries(Object.entries(OPERATORS).map(([id,data])=>[id,data.name])),
+  stormfrontIds:Object.fromEntries(Object.entries(StormfrontData.content).map(([kind,records])=>[kind,Object.keys(records)])),
+  streaks:STK,zombiePerks:PERKS,zombiePowerUps:ZPU,defaultLoadouts:PRE,
+  weaponFields:{n:'display name',d:'damage',r:'seconds between shots',m:'magazine size',rs:'reserves',sp:'spread',
+   rc:'recoil',pel:'pellets',au:'automatic flag',rl:'reload seconds',len:'model length',col:'numeric color'},
+  mapFields:{H:'half size',d:'description',b:'function generating map geometry',zm:'Zombies flag',sky:'sky color',gr:'ground color',bc:'wall color'},
+  stormfrontCatalogues:'StormfrontData.content in js/stormfront-data.js contains the live hero, enemy, weapon, trap, mission and zone catalogues.'
+ };
+ const manifest={
+  format:'spartan-drill-mod',version:4,id:'practice-briefing',name:'Practice Briefing',
+  mode:'total-conversion',entry:'ui/index.html',permissions:['profile:read'],
+  engine:{bootstrap:'manual',adapter:false,order:[]},scripts:['scripts/main.js'],
+  files:{
+   'ui/index.html':'<!doctype html><title>Practice Briefing</title><canvas id="arena"></canvas><script>SpartanMod.engine.runModules()</script>',
+   'scripts/main.js':"export function onLoad(mod) { document.title = 'Practice Briefing · ' + mod.profile.name; }"
+  }
+ };
+ return [
+  'Make one installable Spartan Drill .sdmod v4 pack for the idea I give you. Return a downloadable .sdmod or the exact contents if you can only write text. Enable it from Mods. Never make changes to the stock installation.',
+  'Choose the smallest working implementation. Combine native JSON, open registry definitions, raw source edits and ES modules in any v4 pack. Use a custom entry for a new renderer, menu, UI, input or loop. A conversion can reuse a stock map or renderer and replace the rest. Leave out stock playlists, HUD or pause UI if the idea calls for it. The game UI can be fully replaced in a mod session.',
+  'All source changes are local to the mod session. The active stock progression is paused. Copy the player’s allowed look, loadout and settings from profile or use the mod’s own. Award custom progress to a mod save only. Do not expose private profile fields or implement stock networking.',
+  'PACKAGING. v4 accepts JSON or a stored/deflated ZIP renamed .sdmod. ZIP: manifest.json at root, no files property, with accompanying files at exact paths. JSON: files maps paths to strings or {base64,type}. Use separate binary entries for large assets. Limit: 512 MiB of packaged data and 512 MiB uncompressed by default. Paths are case-sensitive, relative and use forward slashes. content lists JSON paths or one-level globs such as content/*.json. Each file contains named sections: weapons, maps, playlists, mapPatches, stormfront, registry or overrides. {$ref:"content/rifle.json"} replaces that entire value. All content resolves before use.',
+  'SOURCE ACCESS. Read the same installed build before writing raw patches. Virtual files are '+[...engineFiles,...engineAdapter].join(', ')+'. If you can read the game folder, use the file with the same name, or extract the matching /* @sd-source PATH */ block from a combined file. Virtual paths by physical file: '+JSON.stringify(engineSourceGroups)+'. conversion.html contains the two adapter sources and the gzip+Base64 sd-engine-source snapshot (a JSON map of exact virtual paths to contents). When you lack these files, ask for the relevant source excerpt before writing an exact patch. Never invent a patch anchor.',
+  'VERSIONING. Use modVersion (default 1.0.0). Local dependencies map IDs to installed version ranges. The selected pack loads after its dependencies, subject to loadAfter and conflicts. Dependencies must already be installed. Scripts, assets, registry entries and source edits from the selected set share a sandbox, with the selected pack owning the save. Use distinct paths to avoid collisions, and use explicit overrides to change another pack’s content. An engineVersion range is compared against 4.0.0 and can warn about source drift.',
+  'CLI. In the game folder, use node tools/mod-kit.cjs pack FOLDER OUT.sdmod, validate FILE.sdmod, or unpack FILE.sdmod NEW_FOLDER. pack generates per-file and package SHA-256 hashes. node tools/mod-kit.cjs types prints the TypeScript declarations included below. The game also accepts a single JSON file directly.',
+  'SOURCE EDITS. files can shadow any virtual path. engine.replace maps any virtual path to a packaged path, or null to remove it. assetOverrides works for any packaged asset. engine.patches uses exact find text and a replace string, with count defaulting to one. Patches apply in listed order to the resolved virtual files. engine.order replaces the classic script order completely; engine.scripts appends same-scope code after it. Default order: '+engineScripts.join(', ')+'. Classic files share a scope, including internal variables such as W, MAPS, MODES, P, bots, R, S and C. engine.styles appends CSS. Set engine.adapter:false to drop the convenience adapter, or supply your own adapter. For engine edits that replace DOM or lifecycle functions, update the dependent code too. engine.page overrides entry. The shipped sd-game-loader calls SpartanMod.engine.start(). A custom entry can call that after supplying the DOM the stock code expects, or omit it and run only your own code. engine.bootstrap:"manual" opts out of automatic module startup for a custom page. Call SpartanMod.engine.runModules() explicitly when ready.',
+  'REGISTRIES. Built-in table overrides are {override:"weapon:AR",op:"merge",value:{d:35}}, {override:"mode:Slayer",op:"remove"}, or {override:"weapon:AR",with:"@my-mod/rifle"}. For fields inside objects or arrays use {override:"weapon:AR",op:"patch",patches:[{op:"replace",path:"/d",value:35}]}. Patch paths use JSON Pointer; add, replace and remove are supported. Use an exact ID from the catalogue. Available stock table kinds: weapon, map, mode, attachment, perk, throwable, operator, streak, zombie-perk, calling-card, emblem. A merge is shallow. Unknown kinds are available through the open registry for your code to consume. A roster/menu or renderer can depend on additional internal tables. For new behavior, edit the dependent source or register your own types in scripts; a bare data object does not create new physics, animation or game rules automatically.',
+  'NATIVE ADD-ONS. Built-in add-on fields use the schema below; @id references another native weapon/map defined in the same pack. Box at is [x,z], size is [width,height,depth], and elevation is optional. Zombies requires a player spawn and a zombie spawn in room 0. Use mapPatches to edit built-in maps. Add-on shapes/ranges describe what the stock adapters accept. Raw engine work and fully custom content use the code you supply.',
+  'ASSETS. Use {{file:path}} in HTML/CSS, SpartanMod.url(path) in JavaScript, and import from "@mod/path.js" for packaged ES modules. SpartanMod.readText(path) and readBytes(path) return packaged contents. The engine recognizes local HTML src/href/poster and CSS url() paths. GLTF/GLB can use SpartanMod.assets.loadGLTF(path,{Loader,configure}), with a Three.js-compatible GLTFLoader packaged by the author. Add any decoders the asset requires via configure(loader). The result supplies scene, cameras and animation clips for THREE.AnimationMixer or your own animation graphs. Package textures, shaders, sounds, videos and fonts as ordinary files and load them in your game code.',
+  'ANIMATION. SpartanMod.animation.createClip({name,duration,tracks}) accepts tracks with path, type (number, vector, quaternion or boolean), times in seconds and flat values. Use remapClip(clip,{SourceBone:"TargetBone"}) for rigs with compatible rest orientations. Use player(root,clips).play(name,{speed,loop,fade}) to switch clips on a model, .tick(dt) from the game loop, .stop() and .onFinished(callback) for transitions. Use humanoidBoneMap(sourceRig,targetRig) to seed a map from common naming conventions. remapClip accepts {sourceRig,targetRig,translationScale} to adapt local rest transforms. Review the result for rigs with different hierarchies or limb axes. graph(root,clips,spec) accepts layered JSON states, bone masks, additive layers, one-dimensional blend trees, condition-driven crossfades and timed notifies. Supply parameters, layer IDs and initial states; call graph.set, graph.trigger and graph.tick from your loop and subscribe to onNotify for effects.',
+  'BUDGETS. v4 tracks WebGL draw calls, submitted triangles and standard texture uploads across the mod page, plus Web Audio PCM buffers and animation-frame callback time. The trusted Performance panel lets players set lower caps. Explicit draw limits skip excess submissions. Explicit texture and PCM caps reject allocations, and entity caps apply to the stock world adapter. Timing reports are advisory. SpartanMod.performance.stats() and lastFrame() return counters. Worker or WebGPU rendering, media-element memory and script time outside animation-frame callbacks require author-side accounting.',
+  'PROFILE. SpartanMod.profile has name, emblem, levelBadge {level,prestige,master}, settings, cosmetics.owned(), cosmetics.equipped(), cosmetics.camoFor(weaponId, optionalCamoId), cosmetics.skinFor(characterId), loadouts.list(), loadouts.get("Active"), unlocked.weapons(), unlocked.attachments(), and unlocked.perks(). Loadouts return {name,setup:{p,s,pa,sa,pk,g}}. Camos return {id,color,style,animated}. SpartanMod.assets.applyCamo(threeObject,stockWeaponId,{slots:{MaterialName:0},id}) applies a compatible owned camo to UV0. Leaves meshes without UVs and unselected materials alone. For a custom shader, read the descriptor and supply your own animation. await SpartanMod.importProfile(["loadouts"]) requires the declared profile:import permission and confirmation. Snapshot objects are frozen. The stock save never exists in the frame.',
+  'MODULE API. Top-level scripts are ES modules loaded in list order; export onLoad(mod) and optionally onUnload(mod). Inside the stock engine use SpartanMod.hooks.before(name,fn), after(name,fn), or replace(name,(next,...args)=>...). after receives (result,...args); each registration returns an unsubscribe function. Hooks v1 names: world.startGame, world.endGame, world.buildWeapon, world.buildOperator, systems.damagePlayer, systems.throwEquipment, interface.showPause. Stock convenience game namespaces are documented below. Use raw source when the adapter doesn’t cover a behavior.',
+  'SAVE AND NETWORK. await SpartanMod.load(), save(value), clearSave() use the existing save for this ID. SpartanMod.storage.mod and .player provide separate load/save/clear; .match(id) scopes by match. Await writes before leaving. Optional connections and network: permissions declare allowed HTTPS/WSS origins (HTTP/WS only on loopback). SpartanMod.net.openSocket(url) requires an allowed WebSocket origin. Servers must allow Origin: null. Set multiplayer.supported:true and hashes and packageHash on the root pack and its dependencies for private party matches. The party leader selects the mod and starts a private match through Party. The existing party carries the mod transfer, consent, hash checks and ready states. Register SpartanMod.net.onMatchStart(lobby=>...) and onMessage(({from,value})=>...). A guest uses net.send(value) to reach the host. The host uses net.send(value) to broadcast or net.send(value,playerId) for one player. net.lobby() returns the current roster; onLobby and onDisconnect observe updates. Implement gameplay synchronization and reconnect policy in the mod. The party stays the only source of players. Only the trusted lobby shares opted-in display names and equipped cosmetic IDs. Stock matchmaking and stock rooms are unavailable. SHA-256 is lowercase hex; hash each file’s exact UTF-8 or binary bytes. packageHash hashes compact UTF-8 JSON [manifestWithoutFilesHashesOrPackageHash, [[path,"text" or MIME,sha256],...]], recursively sorted manifest object keys and rows sorted by path.',
+  'STOCK GAME API. Coordinates are [x,y,z]. Register callbacks with game.events.onStart, onTick, onRender, onPlayerSpawn, onPlayerDeath, onBotSpawn, onDamage, onKeyDown, onKeyUp or onMatchEnd. Most mutations need an active match. Rules: scoreLimit 1–100000, speed .05–10, damageMultiplier/playerDamageMultiplier/botDamageMultiplier/vehicleDamageMultiplier 0–20. World map keys: skyColor, fogColor, fogNear, fogFar, ambient. Entity types: bot, zombie, object/model/prop, collider, light, vehicle. Entity accessors: get/set Position, Velocity, Health, Team, Model; list(filter), get(id), spawn(type,position,options), despawn, setMaxHealth. Convenience models: box, sphere, cylinder, cone, OBJ. Vehicles: registerVehicle(definition), spawn(type,position,options), enter, exit, get, list, types, getSeat, damage, remove. Shipped vehicle IDs: sports-car, truck, bike. Bots: list, spawn, remove, setEnabled/isEnabled, setCount/getCount, setBehaviour, setWeapons. Player: get/getPosition, teleport, get/setHealth, setMaxHealth, get/setWeapons, equipWeapon, get/setCamera, getInput. World: add/remove Collider, Model, Light, Prop, get/setGravity, get/setTimeOfDay, get/setMapSettings, getMap, isAreaClear, groundHeight. UI: keybinds, addMenu, addKeybind, addHudButton, addPauseMenuEntry, showToast. Read js/mod-game.js at the indexed lines for their options, argument shapes and defaults.',
+  'BUILD REFERENCE. Lines are relative to each virtual file. '+JSON.stringify(modSourceReference,null,1),
+  'CURRENT STOCK VALUES\n'+JSON.stringify(catalogue,null,1),
+  'PACKAGE AND NATIVE CONTENT SCHEMA\n'+JSON.stringify(schema,null,1),
+  'TYPESCRIPT DECLARATIONS\n'+modPackages.types,
+  'MINIMAL MANUAL ENTRY JSON\n'+JSON.stringify(manifest,null,2)
+ ].join('\n\n');
 }
 async function modLibraryUI(){
  const panel=$('#mods-panel'),list=$('#mods-library'),status=$('#mods-status'),zone=$('#mods-drop'),input=$('#mods-file');
@@ -1299,11 +2508,6 @@ async function modLibraryUI(){
  const note=message=>{status.textContent=message};
  const button=(label,action)=>{
   const item=document.createElement('button');item.type='button';item.className='btn alt';item.textContent=label;item.onclick=action;return item;
- };
- const download=(name,value)=>{
-  const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download=name;link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  const open=()=>{render();panel.showModal();$('#mods-browse').focus()};
  for(const button of $$('.mods-open'))button.onclick=open;
@@ -1316,58 +2520,37 @@ async function modLibraryUI(){
   try{history.replaceState(null,'',url)}catch{}
   open();note('Loading installed mods…');
  }
- $('#mods-browse').disabled=$('#mods-example').disabled=true;
+ $('#mods-browse').disabled=true;
  try{
   const saved=await modDatabase.list();
   for(const pack of saved){library.set(pack.id,pack);persisted.add(pack.id)}
  }catch{canPersist=false}
  try{
-  const legacy=JSON.parse((window.SD_MOD_LIBRARY?window.SD_MOD_LIBRARY.read():localStorage.getItem(storageKey))||'[]');
+  const legacy=JSON.parse(localStorage.getItem(storageKey)||'[]');
   for(const pack of (Array.isArray(legacy)?legacy:[])){
    if(library.has(pack?.id))continue;
    try{modKit.validate(pack)}catch{continue}
    if(canPersist){await modDatabase.put(pack);persisted.add(pack.id)}
    library.set(pack.id,canPersist?modDatabase.describe(pack):pack);
   }
-  if(canPersist){if(window.SD_MOD_LIBRARY)window.SD_MOD_LIBRARY.clear();else localStorage.removeItem(storageKey)}
+  if(canPersist)localStorage.removeItem(storageKey);
  }catch{}
- if(activeMod&&!library.has(activeMod.id))library.set(activeMod.id,activeMod);
  if(panel.open){render();note('');$('#mods-browse').focus()}
- $('#mods-browse').disabled=$('#mods-example').disabled=false;
+ $('#mods-browse').disabled=false;
  function render(){
   list.replaceChildren();
   if(!library.size){const empty=document.createElement('p');empty.textContent='No mods installed.';list.append(empty);return}
   for(const pack of library.values()){
    const card=document.createElement('article'),header=document.createElement('header'),name=document.createElement('h3'),description=document.createElement('p');
    name.textContent=pack.name;description.textContent=[pack.author,pack.description].filter(Boolean).join(' · ');
-   const game=pack.game??(conversionFormat.hasGame(pack)||pack.version===2&&pack.native===undefined&&!conversionFormat.hasNative(pack));
-   const native=pack.native??conversionFormat.hasNative(pack),enabled=activeMod?.id===pack.id;
-   const storm=pack.stormfront===true||conversionFormat.hasStormfront(pack),stormEnabled=stormfrontModIds().includes(pack.id);
-   header.append(name);
-   if(native)header.append(button(enabled?'Disable':'Enable',()=>activate(enabled?null:pack)));
-   if(storm)header.append(button(stormEnabled?'Disable Stormfront':'Enable Stormfront',async()=>{
-    try{
-     const ids=stormfrontModIds().filter(id=>id!==pack.id);
-     if(!stormEnabled)ids.push(pack.id);
-     const packs=await Promise.all(ids.map(id=>modDatabase.read(id)));
-     if(packs.some(data=>!data))throw Error('Install the pack before enabling it.');
-     StormfrontData.applyPacks(packs);
-     localStorage.setItem(stormfrontModKey,JSON.stringify(ids));render();
-     note('Stormfront content '+(stormEnabled?'disabled.':'enabled. Open Stormfront to deploy.'));
-    }catch(error){note(error.message)}
-   }));
-   if(game)header.append(button('Launch',()=>activate(pack,true)));
-   header.append(button('Export',async()=>{
-     try{
-      const payload=persisted.has(pack.id)?await modDatabase.read(pack.id):pack;
-      if(!payload)throw new Error('This pack is no longer installed.');
-      download(pack.id+'.sdmod',payload);
-     }catch(error){note('Could not export this mod. '+error.message)}
-    }));
-   if(!enabled&&!stormEnabled)header.append(button('Remove',async()=>{
+   const game=pack.game??conversionFormat.hasGame(pack);
+   const storm=pack.stormfront===true||conversionFormat.hasStormfront(pack);
+   header.append(name,button(selectedPartyMod?.id===pack.id&&partyActive?'Disable':'Enable',()=>activate(pack)));
+   header.append(button('Remove',async()=>{
     if(!confirm('Remove '+pack.name+' from the mod library?'))return;
     try{
      if(persisted.has(pack.id))await modDatabase.remove(pack.id);
+     if(selectedPartyMod?.id===pack.id){selectedPartyMod=null;modPartyButton()}
      persisted.delete(pack.id);library.delete(pack.id);render();
      note('Removed '+pack.name+'.');$('#mods-browse').focus();
     }catch(error){note('Could not remove this mod. '+error.message)}
@@ -1376,23 +2559,23 @@ async function modLibraryUI(){
    const content=document.createElement('p');
    content.textContent=[...(pack.playlists||[]).map(playlist=>playlist.name),pack.engine?'Engine mod':game?'Custom game':'',storm?'Stormfront':''].filter(Boolean).join(' · ');
    if(content.textContent)card.append(content);
+   const permissions=document.createElement('p');
+   permissions.textContent=(pack.permissions||modPermissions(pack)).join(' · ');
+   card.append(permissions);
    list.append(card);
   }
  }
  async function add(pack){
   validateInstalledMod(pack);
+  if(pack.version===4)await modPackages.verify(pack);
   const previous=library.get(pack.id);
-  if(previous&&!confirm('Replace the installed mod with ID "'+pack.id+'"?'))return;
-  let stored=false;
-  try{
-   if(canPersist){await modDatabase.put(pack);persisted.add(pack.id);stored=true}
-  }catch(error){
-   if(conversionFormat.hasGame(pack)||conversionFormat.hasStormfront(pack)||persisted.has(pack.id))throw new Error('Could not store this mod. '+error.message);
-  }
-  if(!stored&&(conversionFormat.hasGame(pack)||conversionFormat.hasStormfront(pack)))throw new Error('Browser storage is unavailable. Enable site storage to install this mod.');
-  library.set(pack.id,stored?modDatabase.describe(pack):pack);render();
-  if(activeMod?.id===pack.id){activate(conversionFormat.hasNative(pack)?pack:null);return}
-  note((previous?'Updated ':'Installed ')+pack.name+(stored?'.':'. Available for this visit because browser storage is unavailable.'));
+  const message=(previous?'Replace ':'Install ')+pack.name+'?\n\nPermissions: '+modPermissions(pack).join(', ')+
+   '\nStock progression is paused while the mod runs.';
+  if(!confirm(message)){note('Installation cancelled.');return}
+  if(!canPersist)throw Error('Browser storage is unavailable. Enable site storage to install this mod.');
+  await modDatabase.put(pack);
+  persisted.add(pack.id);library.set(pack.id,modDatabase.describe(pack));render();
+  note((previous?'Updated ':'Installed ')+pack.name+'. Choose Enable to play.');
  }
  async function importFile(files){
   if(importing||!files.length)return;
@@ -1401,18 +2584,26 @@ async function modLibraryUI(){
   if(!/\.sdmod$/i.test(file.name)){note('Choose a file ending in .sdmod.');return}
   importing=true;note('Reading '+file.name+'…');
   try{
-   let pack;
-   const raw=await file.text();
-   try{pack=JSON.parse(raw)}catch{throw new Error('Invalid JSON. Check for trailing commas or Markdown code fences.')}
-   await add(pack);
+   await add(await modPackages.read(file));
   }catch(error){note(error.message)}finally{importing=false}
  }
- function activate(pack,launch=false){
-  if(partyActive||net||netOn){note('Leave your online lobby or party before starting a mod.');return}
+ async function activate(pack){
+  if(partyActive){
+   if(!isHost){note('The party leader selects the mod.');return}
+   const owner=net;
+   let supports;
+   try{supports=pack.multiplayer??(await modDatabase.read(pack.id))?.multiplayer?.supported}
+   catch(error){note(error.message);return}
+   if(!partyActive||!isHost||owner!==net)return;
+   if(!supports){note('This mod does not support private multiplayer.');return}
+   selectedPartyMod=selectedPartyMod?.id===pack.id?null:pack;
+   partyStatus(selectedPartyMod?'Selected '+pack.name+'. Start a private match to bring the party.':'No mod selected for the party.');
+   render();panel.close();openGameParty();return;
+  }
+  if(net||netOn){note('Leave your online match before enabling a mod.');return}
   try{
-   if(launch)launchModGame(pack);
-   else modSetActive(pack,pack&&persisted.has(pack.id));
-  }catch{note('Browser session storage is unavailable. Allow site storage to enable a mod.')}
+   enableInstalledMod(pack);
+  }catch(error){note('Could not enable this mod. '+error.message)}
  }
  $('#mods-browse').onclick=()=>input.click();
  input.onchange=()=>{importFile(input.files);input.value=''};
@@ -1421,49 +2612,44 @@ async function modLibraryUI(){
  });
  panel.addEventListener('dragleave',event=>{if(!panel.contains(event.relatedTarget))zone.classList.remove('dragging')});
  panel.addEventListener('drop',event=>{event.preventDefault();zone.classList.remove('dragging');importFile(event.dataTransfer.files)});
- const schema=conversionFormat.authorSchema(modKit.schema),example=conversionFormat.example;
- $('#mods-example').onclick=async()=>{try{await add(example)}catch(error){note(error.message)}};
- $('#mods-template').onclick=()=>download(example.id+'.sdmod',example);
- $('#mods-schema').onclick=()=>download('spartan-drill-mod-v3.schema.json',schema);
  $('#mods-prompt').onclick=async()=>{
-  const prompt=[
-   'Create one Spartan Drill .sdmod v3 file for my idea. Return a downloadable file containing only JSON, or raw JSON if you cannot create files.',
-   'Use only the parts the idea needs. Top-level weapons, maps, and playlists add content to the regular Spartan Drill menus. Use @id for custom weapon and map references. Arena boxes use size [width,height,depth], at [x,z], and optional elevation. Keep spawns clear. Zombies maps need a player spawn and a zombie spawn in room 0.',
-   'Use mapPatches to edit built-in maps directly from their normal menus. Paint the ground with groundTexture, or paint existing surfaces with textures. Optional at [x,z] and radius restrict a surface texture to an area. Remove existing boxes and decorative props using removeBoxes and removeProps regions. Add boxes, primitive props, or packaged OBJ models. Models are visual, so add boxes for collision. Package PNG, JPEG, or WebP textures as {base64,type} entries in files and OBJ geometry as text.',
-   'To extend Stormfront, add a stormfront object containing mission, enemy, hero, ability, trap, weapon, or zone definitions from the schema. Use the same .sdmod library.',
-   'Supply entry and files if the mod needs its own menus, renderer, rules, controls, or gameplay. entry names the HTML file. files maps paths to UTF-8 strings or {base64,type} objects. A pack can combine these files with native content.',
-   'Use {{file:path}} in HTML and CSS, SpartanMod.url(path) in JS, and @mod/path.js in ES module imports. SpartanMod.readText(path) and readBytes(path) access files. SpartanMod.content contains this pack’s weapons, maps, playlists, and map patches. Use await SpartanMod.load(), save(value), or clearSave() for the mod save. Optional connections permits declared external HTTPS/WSS origins. The server must accept Origin: null.',
-   'Built-in maps: '+Object.entries(MAPS).filter(([key,map])=>key!=='Practice Range'&&!map.modName).map(([key,map])=>key+(map.zm?' (Zombies)':'')).join(', '),
-   'For Multiplayer and Zombies scripting use top-level scripts listing packaged JavaScript modules in load order. SpartanMod.game provides events, entities, bots, player, vehicles, world, rules, and ui. Optional keybinds declares IDs and default key codes used with game.ui.addKeybind. Scripting runs only when Launch opens the isolated copy.',
-   'For source-level Multiplayer and Zombies changes use engine. Use these virtual paths for engine.replace (null removes a file) or engine.patches: '+[...engineFiles,...engineAdapter].join(', ')+'. Append engine.scripts and engine.styles, or supply an engine.order to replace the script load order. Packaged files can also shadow shipped paths. Keep the script id sd-game-loader in an edited index.html to start the assembled engine, or call SpartanMod.engine.start() from your own page. All code runs in an isolated copy of the game with no access to stock progression or stock online lobbies.',
-   'SCHEMA\n'+JSON.stringify(schema,null,2),
-   'EXAMPLE\n'+JSON.stringify({...example,version:3},null,2)
-  ].join('\n\n');
+  const prompt=modAuthorPrompt();
   const fallback=$('#mods-prompt-text');
   try{await navigator.clipboard.writeText(prompt);fallback.hidden=true;note('Prompt copied. Paste it into an AI chat with your mod idea.')}
   catch{fallback.value=prompt;fallback.hidden=false;fallback.focus();fallback.select();note('Copy the selected prompt and paste it into an AI chat with your mod idea.')}
  };
 }
 
+if(!window.SD_ENGINE_MOD&&!document.querySelector('#conversion-frame')){
+ window.SDPartyModRouter={label:modPartyLabel,mounted:modPartyMounted,start:startPartyMod,exit:modPartyExit,
+  receive:receivePartyMod,reset:modPartyReset,lost:modPartyConnectionLost,button:modPartyButton};
+}
+
 addEventListener('sd-ready',async()=>{
  if(window.SD_SPLIT||window.SD_ENGINE_MOD&&!window.SD_MOD_SESSION)return;
- if(window.SD_SCRIPT_MOD){
+ if(window.SD_ENGINE_MOD&&document.querySelector('#menu')){
   document.body.classList.add('mod-session','script-mod-session');
+  document.body.classList.toggle('mod-campaign',window.SD_MOD_CAMPAIGN_AVAILABLE);
   for(const [selector,text] of [['#go','Play local'],['#hmp .home-mode > span','Local arena matches with bots'],['#hz .home-mode > span','Solo survival']]){
    const label=$(selector);
    if(label)label.textContent=text;
   }
  }
- if(window.SD_MOD_SESSION&&(!window.SD_SCRIPT_MOD||sessionStorage.getItem(modLaunchKey))){
+ if(window.SD_ENGINE_MOD&&window.__SD_MOD_CONTENT){
   try{
-   const ticket=JSON.parse(sessionStorage.getItem(modLaunchKey)||'null');
-   const pack=typeof ticket==='string'?await modDatabase.read(ticket):ticket;
-   validateInstalledMod(pack);
-   if(!conversionFormat.hasNative(pack))throw new Error('This mod has no content to enable in Spartan Drill.');
+   const pack=window.__SD_MOD_CONTENT;
+   delete window.__SD_MOD_CONTENT;
+   modKit.validate(pack);
+   if(pack.overrides?.length)modApplyOverrides(pack);
    modInstall(pack);
-  }catch(error){console.error('Could not enable the mod',error);location.replace(modPageURL(false));return}
+  }catch(error){
+   console.error('Could not enable the mod',error);
+   const alert=document.createElement('p');alert.className='sd-script-error';alert.setAttribute('role','alert');
+   alert.textContent='Could not enable mod content. '+error.message;document.body.append(alert);
+   return;
+  }
  }
- if(!window.SD_ENGINE_MOD)await modLibraryUI();
+ if(window.SD_ENGINE_MOD)modInstallHooks();else await modLibraryUI();
 });
 
 
@@ -1477,10 +2663,10 @@ function modImageAsset(pack,path,label){
  return asset;
 }
 
-function modObjAsset(pack,path,label){
+function modObjAsset(pack,path,label,maxTriangles=30000,v4=false){
  const source=pack.files&&hasOwn(pack.files,path)&&pack.files[path];
- if(typeof source!=='string'||source.length>1800000||!/\.obj$/i.test(path)){
-  throw new Error(label+' needs a packaged OBJ text file under 1.8 MB at '+path+'.');
+ if(typeof source!=='string'||!v4&&source.length>1800000||!/\.obj$/i.test(path)){
+  throw new Error(label+' needs a packaged OBJ text file'+(v4?'':' under 1.8 MB')+' at '+path+'.');
  }
  const points=[],texcoords=[],positions=[],uv=[];
  const invalid=()=>{throw new Error(label+' has invalid OBJ geometry in '+path+'.')};
@@ -1509,7 +2695,7 @@ function modObjAsset(pack,path,label){
      positions.push(...points[v]);uv.push(...(texcoords[t]||[0,0]));
     }
    }
-   if(positions.length>270000)throw new Error(label+' exceeds 30,000 OBJ triangles in '+path+'.');
+   if(positions.length>maxTriangles*9)throw new Error('OBJ triangle budget exceeded by '+path+' in '+label+'.');
   }
  }
  if(!positions.length)invalid();

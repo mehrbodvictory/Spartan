@@ -5,7 +5,7 @@ try{
 ;
 /* Shared by the arena modes. */
 var PlayerAudio=(()=>{
- const key='sd-audio-options',options={master:1,effects:1,ambience:1,captions:false};
+ const key='sd-audio-options',options={master:1,effects:1,ambience:1};
  try{
   const master=localStorage.getItem('sdrill-vol');
   if(master!==null&&Number.isFinite(Number(master)))options.master=Math.max(0,Math.min(1,Number(master)));
@@ -13,17 +13,16 @@ var PlayerAudio=(()=>{
   for(const channel of ['effects','ambience']){
    if(Number.isFinite(saved[channel]))options[channel]=Math.max(0,Math.min(1,saved[channel]));
   }
-  options.captions=saved.captions===true;
  }catch{}
  const contexts=new WeakMap(),levels=new Set(),listeners=new Set();
  function set(name,value){
   if(!Object.prototype.hasOwnProperty.call(options,name))return;
-  const next=name==='captions'?value===true:Math.max(0,Math.min(1,Number(value)));
-  if((name!=='captions'&&!Number.isFinite(next))||options[name]===next)return;
+  const next=Math.max(0,Math.min(1,Number(value)));
+  if(!Number.isFinite(next)||options[name]===next)return;
   options[name]=next;
   try{
    if(name==='master')localStorage.setItem('sdrill-vol',String(next));
-   else localStorage.setItem(key,JSON.stringify({effects:options.effects,ambience:options.ambience,captions:options.captions}));
+   else localStorage.setItem(key,JSON.stringify({effects:options.effects,ambience:options.ambience}));
   }catch{}
   for(const item of levels){
    if(item.context.state==='closed'){levels.delete(item);continue}
@@ -53,59 +52,25 @@ var PlayerAudio=(()=>{
   const fields=[...root.querySelectorAll('[data-audio-option]')];
   for(const field of fields){
    const name=field.dataset.audioOption;
-   const apply=()=>set(name,name==='captions'?field.checked:field.value);
+   const apply=()=>set(name,field.value);
    field.addEventListener('input',apply);
    field.addEventListener('change',apply);
   }
   const update=()=>{
    for(const field of fields){
     const name=field.dataset.audioOption,value=options[name];
-    if(name==='captions')field.checked=value;
-    else{
-     field.value=value;
-     const output=field.parentElement.querySelector('output');
-     if(output)output.textContent=Math.round(value*100)+'%';
-    }
+    field.value=value;
+    const output=field.parentElement.querySelector('output');
+    if(output)output.textContent=Math.round(value*100)+'%';
    }
   };
   update();return subscribe(update);
  }
  function controls(master=false){
   const slider=(name,label)=>`<label class="audio-control"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="1" aria-label="${label}" data-audio-option="${name}"><output aria-hidden="true">100%</output></label>`;
-  return (master?slider('master','Master volume'):'')+slider('effects','Sound effects')+slider('ambience','Ambience')+
-   '<label class="audio-control audio-checkbox"><span>Sound captions</span><input type="checkbox" data-audio-option="captions"></label>';
+  return (master?slider('master','Master volume'):'')+slider('effects','Sound effects')+slider('ambience','Ambience');
  }
- function direction(angle){
-  if(!Number.isFinite(angle))return '';
-  const sector=((Math.round(angle/(Math.PI/4))%8)+8)%8;
-  return ['Ahead','Ahead right','Right','Behind right','Behind','Behind left','Left','Ahead left'][sector];
- }
- function captions(container){
-  const rows=new Map();
-  function remove(id){
-   const item=rows.get(id);if(!item)return;
-   clearTimeout(item.timer);item.line.remove();rows.delete(id);
-   container.hidden=!rows.size;
-  }
-  function clear(){for(const id of rows.keys())remove(id)}
-  const unsubscribe=subscribe((name,value)=>{if(name==='captions'&&!value)clear()});
-  function show(label,angle){
-   if(!options.captions||!container.isConnected)return;
-   const heading=direction(angle),id=label+'\n'+heading;
-   let item=rows.get(id);
-   if(!item){
-    if(rows.size>=3)remove(rows.keys().next().value);
-    const line=document.createElement('div'),text=document.createElement('b');
-    text.textContent=label;line.append(text);
-    if(heading){const dir=document.createElement('span');dir.textContent=heading;line.append(dir)}
-    item={line,timer:0};rows.set(id,item);container.append(line);
-   }
-   container.hidden=false;
-   clearTimeout(item.timer);item.timer=setTimeout(()=>remove(id),1850);
-  }
-  return {show,clear,close(){unsubscribe();clear()}};
- }
- return {set,output,release,subscribe,bind,controls,captions,get master(){return options.master},get captionsOn(){return options.captions}};
+ return {set,output,release,subscribe,bind,controls,get master(){return options.master}};
 })();
 
 ;
@@ -1216,9 +1181,15 @@ var StormwatchCitadel = (() => {
  }
 
  async function open(){
-  const db=await openDB();
+  const scoped=window.SD_ENGINE_MOD?SpartanMod.storage.player:null,db=scoped?null:await openDB();
+  const load=()=>scoped?scoped.load().then(data=>data?.citadel||blank()):read(db);
+  async function update(action){
+   if(!scoped)return commit(db,action);
+   const saved=await scoped.load()||{},next=reduce(saved.citadel||blank(),action);
+   await scoped.save({...saved,citadel:next});return next;
+  }
   let profile;
-  try{profile=await commit(db,{type:'initialize-outposts'})}catch(error){db.close();throw error}
+  try{profile=await update({type:'initialize-outposts'})}catch(error){db?.close();throw error}
   let value={profile,pending:0,notice:''};
   const listeners=new Set();
   const store={
@@ -1230,7 +1201,7 @@ var StormwatchCitadel = (() => {
   function dispatch(action){
    if(closed)return Promise.resolve(false);
    store.setState(s=>({pending:s.pending+1}));
-   const pending=tail.then(()=>commit(db,action)).then(next=>{
+   const pending=tail.then(()=>update(action)).then(next=>{
     store.setState({profile:next,notice:''});return true;
    }).catch(error=>{store.setState({notice:error.message||'Save failed'});return false})
     .finally(()=>store.setState(s=>({pending:s.pending-1})));
@@ -1238,9 +1209,9 @@ var StormwatchCitadel = (() => {
   }
   return {snapshot:()=>store.getState().profile,
    async prepareUI(){const lib=await libraries();return (node,initial={})=>mountUI(lib,node,store,dispatch,initial)},
-   async refresh(){await tail;if(!closed)store.setState({profile:await read(db)})},
+   async refresh(){await tail;if(!closed)store.setState({profile:await load()})},
    dispatch,
-   close(){closed=true;tail.finally(()=>db.close())}};
+   close(){closed=true;tail.finally(()=>db?.close())}};
  }
  return {open,blank,rating,commander,tune,components,emptyBag,classes,payoutText,fieldResearch};
 })();
@@ -1575,7 +1546,6 @@ var StormwatchHub=(()=>{
   .row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}label.slot{display:grid;gap:5px}
   .audio-control{display:grid;grid-template-columns:minmax(0,1fr) 5ch;gap:6px 12px;align-items:center;padding:11px 0;border-bottom:1px solid #405961}
   .audio-control span{grid-column:1/-1}.audio-control input{width:100%;accent-color:#94e3cb}.audio-control output{text-align:right;font-variant-numeric:tabular-nums}
-  .audio-checkbox span{grid-column:1}.audio-checkbox input{justify-self:end;width:19px;height:19px}
   #invite-keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(39px,1fr));gap:4px}
   #invite-keys button{padding:.4rem}
   @media(max-height:540px){
@@ -2261,14 +2231,11 @@ button.primary{background:var(--accent);color:#2a1c17;border-color:var(--accent)
 h1,h2,p{margin:0}
 kbd{font:750 .76rem system-ui;padding:.13em .4em;background:#40332c;border-radius:2px}
 #hud{position:absolute;inset:0;pointer-events:none;user-select:none}
-#field-sound-captions{position:absolute;left:50%;bottom:clamp(116px,21vh,172px);transform:translateX(-50%);display:grid;justify-items:center;gap:4px;width:max-content;max-width:64vw;text-align:center}
-#field-sound-captions>div{padding:4px 10px;border:1px solid #ead8c676;background:#171416e8;color:#fff;font:650 13px/1.35 system-ui;border-radius:3px}
 [data-pad-focus]{outline:2px solid var(--accent);outline-offset:2px}
 #field-audio-settings{display:grid;gap:8px;margin-top:14px;max-width:360px}
 #field-audio-settings label{display:grid;grid-template-columns:minmax(0,1fr) 5ch;gap:4px 8px;align-items:center;font:650 13px/1.35 system-ui}
 #field-audio-settings label span{grid-column:1/-1}#field-audio-settings input{width:100%;accent-color:var(--accent)}
 #field-audio-settings output{text-align:right;font-variant-numeric:tabular-nums}
-#field-audio-settings .audio-checkbox span{grid-column:1}#field-audio-settings .audio-checkbox input{justify-self:end;width:18px;height:18px}
 #field-audio-settings input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #operation-rewards{margin-top:12px;padding:9px 12px;border-left:3px solid #9bdbc7;background:#203432;color:#d4f3e7;font:650 13px/1.5 system-ui}
 #mission[data-assault=arming] #status{color:#ffe2b4;border-color:#fec78e;background:#613a31;animation:assault-signal .8s ease-in-out alternate infinite}
@@ -2484,7 +2451,6 @@ meter::-webkit-meter-optimum-value{background:linear-gradient(180deg,color-mix(i
  #hotbar{padding-top:3px}#hotbar .slot,#build-strip .slot{width:clamp(26px,7vw,38px);height:31px}
  #prompt{bottom:51px;max-width:65%;font-size:11px}#toast{bottom:76px;max-width:66%;font-size:13px}
  #threat{left:8px;bottom:8px;max-width:27%;font-size:10px}
- #field-sound-captions{bottom:98px}
  #edit{top:42%;right:8px;max-width:26vw}
 }
 #screen[data-mode="pack"]{padding:10px;align-items:center;justify-items:center;background:#09111522}
@@ -2631,7 +2597,6 @@ meter::-webkit-meter-optimum-value{background:linear-gradient(180deg,color-mix(i
 }
 </style>
 <div id="hud" hidden>
- <div id="field-sound-captions" aria-live="polite" aria-label="Sound captions" hidden></div>
  <section id="vitals" aria-label="Vitals and materials">
   <div id="seat-label" hidden></div>
   <div class="vital" id="shield"><meter id="shield-meter" aria-label="Shield" min="0" max="60" value="60"></meter><label for="shield-meter"><i>◇</i><span id="shield-text"></span></label></div>
@@ -2779,7 +2744,6 @@ surface.innerHTML = stormwatchMarkup;
 document.body.append(host);
 const ui = Object.fromEntries([...surface.querySelectorAll('[id]')].map(el => [el.id, el]));
 if(options.local){ui['seat-label'].textContent='Player '+window.SD_SPLIT.seat;ui['seat-label'].hidden=false}
-const fieldCaptions=PlayerAudio.captions(ui['field-sound-captions']);
 const unbindFieldAudio=PlayerAudio.bind(ui['field-audio-settings']);
 const embedded = !!options.renderer;
 const coop=options.squad;
@@ -2787,7 +2751,7 @@ let coopReady=false,remoteSeat=null,savingResult=false;
 const controller = new AbortController();
 let render,padFocus=null;
 options.onStartupCleanup?.(()=>{
- controller.abort();unbindFieldAudio();fieldCaptions.close();
+ controller.abort();unbindFieldAudio();
  if(render&&!embedded){render.dispose();render.forceContextLoss();render.domElement.remove()}
  host.remove();
 });
@@ -3125,10 +3089,8 @@ const aimDirection = vec(), aimPoint = vec();
 let aimed=null, blueprint=null;
 const screenVector = new T.Vector2();
 let audio=null;
-const fieldSoundLabels={pulse:'Energy pulse',hurt:'Taking damage',pickup:'Pickup chime'};
-function sound(kind,caption=fieldSoundLabels[kind]) {
+function sound(kind) {
  if(remoteSeat)return;
- if(caption&&!state.paused)fieldCaptions.show(caption);
  if (!audio || audio.state!=='running')return;
  const [low,high,duration,volume,type] = {
   rifle:[125,38,.07,.105,'sawtooth'],hit:[565,285,.064,.044,'triangle'],swing:[280,102,.11,.041,'triangle'],
@@ -3151,9 +3113,9 @@ function fieldShot(key,origin){
  const level=origin?Math.max(0,1-origin.distanceTo(listener)/55):1;
  if(level<.065)return;
  if(audio?.state==='running'&&gear?.shot?.(key,audio,PlayerAudio.output(audio,'effects',true),level)){
-  fieldCaptions.show('Gunfire');return;
+  return;
  }
- if(!origin)sound('rifle','Gunfire');
+ if(!origin)sound('rifle');
 }
 function unlockAudio(){
  const Audio = window.AudioContext || window.webkitAudioContext;
@@ -4910,7 +4872,7 @@ function attack(){
  if(gun.condition===0){notice('Weapon broken · recraft it from a schematic in the Field Kit');hero.shot=.42;return}
  if(gun.mag<=0){
   reload();
-  if(hero.reload===0){notice('Out of ammo');sound('empty','Out of ammo');hero.shot=.36}
+  if(hero.reload===0){notice('Out of ammo');sound('empty');hero.shot=.36}
   return;
  }
  const {r,pel,sp,d}=gun.stats;
@@ -6011,7 +5973,7 @@ function startWave(){
  assaultGroup=assaultUnit=0;
  state.pending=assaultQueue.reduce((sum,group)=>sum+group.units.length,0);state.spawnIn=.12;
  notice(wave.name+' · '+plannedFronts().map(lane=>frontNames[lane]).join(' / '));
- sound('wave','Assault incoming');rumble(.43,140);
+ sound('wave');rumble(.43,140);
 }
 function spawnHusk(){
  const group=assaultQueue[assaultGroup];
@@ -6046,7 +6008,7 @@ function clearWave(){
  const points=[[-5,7],[6,5],[-6,-6],[6,-6]];
  const [x,z]=points[dropIndex++%points.length];
  addCache(x,z,'airdrop');
- notice('Assault repelled · Resupply and prepare for the next front');sound('pickup','Resupply delivered');
+ notice('Assault repelled · Resupply and prepare for the next front');sound('pickup');
 }
 const nests=[];
 let pod=null;
@@ -6108,7 +6070,7 @@ function availableNest(){
 function scanNest(nest){
  state.nest=nest;state.wave=state.nestsCleared+1;
  nest.crew=[...nestCrews[state.nestsCleared]];nest.remaining=nest.crew.length;nest.spawnIn=.20;
- notice('Guardians incoming');sound('wave','Guardians incoming');
+ notice('Guardians incoming');sound('wave');
 }
 function missionInteraction(){
  if(expedition)return hero.hp<=0?'':expPrompt();
@@ -6342,7 +6304,7 @@ function interactField(){
  else{
   state.phase='seal';state.wave=1;state.spawnIn=.35;
   portalFx.forEach(portal=>{portal.active=true});
-  notice('Anchor online · Keep it intact');sound('wave','Anchor online');
+  notice('Anchor online · Keep it intact');sound('wave');
  }
  return true;
 }
@@ -6427,7 +6389,7 @@ function landPayload(){
  obstaclesDirty=true;
  state.phase='payload';state.wave=1;state.spawnIn=1;
  addSparks(vec(0,.2,0),0xe6ae7b,26,6);
- notice('Pod landed');sound('wave','Pod landed');rumble(.45,135);
+ notice('Pod landed');sound('wave');rumble(.45,135);
 }
 function payloadTick(dt,realTime){
  if(state.phase==='drop'){
@@ -6634,7 +6596,7 @@ function expSpawnEnemy(x,z,hunt=false){
 }
 function expStartDefense(seconds=expedition.seconds){
  expStage='defend';state.phase='exp-defense';expRemaining=seconds;expRound++;state.wave=expRound;
- expSpawn=.6;portalFx.forEach(p=>p.active=true);sound('wave','Assault incoming');
+ expSpawn=.6;portalFx.forEach(p=>p.active=true);sound('wave');
 }
 function expeditionInteraction(){
  const point=expNear();
@@ -7473,7 +7435,6 @@ updateRegions();
 function showScreen(mode){
  if(state.edit)closeEditor(false);
  state.paused=mode!=='pack';state.screen=mode;
- fieldCaptions.clear();
  mouseFire=mouseAim=mouseLook=false;keys.clear();
  if(document.pointerLockElement===canvas)document.exitPointerLock();
  ui.screen.hidden=false;ui.screen.dataset.mode=mode;
@@ -8172,10 +8133,10 @@ function syncScene(d){
  if(phase!==state.phase&&state.phase==='arming'){
   const wave=waves[state.wave-1];
   if(wave)notice(wave.name+' · '+plannedFronts().map(lane=>frontNames[lane]).join(' / '));
-  sound('wave','Assault incoming');rumble(.43,140);
+  sound('wave');rumble(.43,140);
  }
  if(phase==='active'&&state.phase==='prep'){
-  notice('Assault repelled · Resupply and prepare for the next front');sound('pickup','Resupply delivered');
+  notice('Assault repelled · Resupply and prepare for the next front');sound('pickup');
  }
  d.portals.forEach((active,i)=>{portalFx[i].active=active});
  const living=new Set();
@@ -8430,7 +8391,7 @@ return {save:persistField,close(){
  unmountCitadel?.();citadel?.close();
  controller.abort();
  if(document.pointerLockElement===canvas)document.exitPointerLock();
- unbindFieldAudio();fieldCaptions.close();
+ unbindFieldAudio();
  if(audio){PlayerAudio.release(audio);audio.close()}
  physics?.close();
  actor.baseModel?.parent?.remove(actor.baseModel);
@@ -8617,7 +8578,15 @@ function campaignPayout(zone,id,tier){
  const after=campaignLevel();profile.upgrade+=Math.max(0,after-before);
  return earned;
 }
-function persist(){return D.save(profileKey,profile)}
+let campaignSaves=Promise.resolve();
+function persist(){
+ const stored=D.save(profileKey,profile);
+ if(window.SD_ENGINE_MOD){
+  const save={key:profileKey,campaign:D.copy(profile)};
+  campaignSaves=campaignSaves.then(()=>SpartanMod.storage.mod.save(save)).catch(error=>console.warn('Could not save mod campaign',error));
+ }
+ return stored;
+}
 function newSchematic(definition){
  return {level:1,element:definition?.element||null,perks:Array(6).fill(0),path:'',copies:1};
 }
@@ -9737,17 +9706,27 @@ function renderHub(){
  mode='hub';
  const stats=D.fortStats(profile), header=node('header','','sf-header'), brand=node('div','','sf-brand');
  add(brand,node('span','','sf-crest'),add(node('div'),node('strong','STORMFRONT')));
+ const modSession=window.SD_ENGINE_MOD;
  const nav=node('nav');nav.setAttribute('aria-label','Stormfront');
  for(const tab of ['Homebase','Command','Armory','Loot Llamas','Mods','Play']){
-  const b=button(tab,()=>{if(tab==='Mods'){if(arena)arena.mods();else location.assign('index.html?mods=1')}else switchTab(tab)},{className:tab==='Play'?'sf-nav-play':''});if(tab===section)b.setAttribute('aria-current','page');nav.append(b);
+  const b=button(tab,()=>{
+   if(tab!=='Mods')switchTab(tab);
+   else if(modSession)SpartanMod.exit().catch(console.error);
+   else if(arena)arena.mods();
+   else location.assign('index.html?mods=1');
+  },{className:tab==='Play'?'sf-nav-play':''});if(tab===section)b.setAttribute('aria-current','page');nav.append(b);
  }
  const exit=node('a','×','sf-back sf-exit');exit.href='index.html';exit.target='_top';
- exit.addEventListener('click',e=>{if(arena){e.preventDefault();arena.close()}});exit.setAttribute('aria-label','Return to Spartan Drill');exit.title='Return to Spartan Drill';
+ exit.addEventListener('click',e=>{
+  if(modSession){e.preventDefault();SpartanMod.exit().catch(console.error)}
+  else if(arena){e.preventDefault();arena.close()}
+ });exit.setAttribute('aria-label','Return to Spartan Drill');exit.title='Return to Spartan Drill';
  const currency=add(node('div','','sf-wallet'),node('span','⬡','sf-coin'),info('MEHRBOD BUX',arenaGear?.rank.bux??profile.bux));
  const status=add(node('div','','sf-row sf-utility'),info('POWER',stats.power),info('CAMPAIGN',campaignLevel()),currency,
   button('◫',()=>openRegion(regionLock(catalog.zones[selectedZone],stats)?'quarrywood':selectedZone,stats,selectedMission),{className:'sf-social'}),exit);
  status.querySelector('.sf-social').setAttribute('aria-label','Open private squad controls');
  status.querySelector('.sf-social').title='Private squad';
+ if(modSession)status.querySelector('.sf-social').hidden=true;
  add(header,brand,nav,status);
  const main=node('div','','sf-screen');
  if(section==='Homebase')renderHomebase(main,stats);
@@ -9841,6 +9820,7 @@ function renderHomebase(main,stats){
  const record=add(node('section','','sf-base-level'),node('strong','Commander Level '+level),progress,trigger('commander','Commander record'),flag);
  const dock=add(node('footer','','sf-base-dock'),trigger('operation','Current operation'),
   trigger('squad',rooms?.connected?'Squad · '+rooms.size+'/4':'Private squad'),trigger('briefing','V.E.R.A. notes'));
+ if(window.SD_ENGINE_MOD)triggers.get('squad').hidden=true;
  display.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&basePanel){
    const opener=triggers.get(basePanel);showTray('');opener.focus();
@@ -10010,6 +9990,7 @@ function renderPlay(main,stats){
 }
 function roomPanel(){
  const g=node('section','','sf-room');
+ if(window.SD_ENGINE_MOD){g.hidden=true;return g}
  if(rooms?.connected){
   const copyButton=button(rooms.code,()=>navigator.clipboard?.writeText(rooms.code)?.then(()=>{notice='Squad code copied.';renderHub()}).catch(()=>{}));
   copyButton.title='Copy invite code';
@@ -10743,7 +10724,14 @@ async function boot(){
  if(typeof ResizeObserver!=='undefined')missionMapObserver=new ResizeObserver(()=>{if(mode==='hub'&&scene?.userData.missionMap)resize()});
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();notice='Graphics context lost. Reload Stormfront if rendering does not recover.'});
  renderer.domElement.addEventListener('webglcontextrestored',resize);
- if(arena)try{packList=D.copy(await arena.packs())}catch{packList=[]}
+ if(window.SD_ENGINE_MOD){
+  const stormfront=SpartanMod.content.stormfront;
+  packList=Object.keys(stormfront).length?[{format:'spartan-drill-mod',version:4,id:SpartanMod.id,name:SpartanMod.name,stormfront}]:[];
+  try{
+   const previous=await SpartanMod.storage.mod.load();
+   if(previous?.campaign)D.save(previous.key,previous.campaign);
+  }catch(error){console.warn('Could not read mod campaign save',error)}
+ }else if(arena)try{packList=D.copy(await arena.packs())}catch{packList=[]}
  rooms=new SquadRoom();loadProfile();renderHub();setupControls();addEventListener('resize',resize);
  requestAnimationFrame(frame);
 }

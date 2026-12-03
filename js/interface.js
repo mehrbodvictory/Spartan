@@ -10,7 +10,12 @@ var save=()=>{try{localStorage.setItem('sd-prof',JSON.stringify(prof))}catch(e){
    everything up to level 5 x your prestige number (automatic permanent unlocks), and at Prestige Master everything is permanently unlocked. */
 var PAUTO=5;
 function permHas(v){return !!(prof.master||(prof.pres>0&&UNL[v]<=PAUTO*prof.pres)||(prof.perm&&prof.perm.includes(v)))}
-function unlocked(v){return !UNL[v]||prof.master||prof.all||prof.lvl>=UNL[v]||permHas(v)}
+function unlocked(v){
+ if(window.SD_ENGINE_MOD&&window.SpartanMod.profile){
+  const profile=SpartanMod.profile.unlocked;
+  return !UNL[v]||profile.weapons().includes(v)||profile.attachments().includes(v)||profile.perks().includes(v);
+ }
+ return !UNL[v]||prof.master||prof.all||prof.lvl>=UNL[v]||permHas(v)}
 function tokenSpend(v){if(window.SD_MOD_SESSION)return false;if(!UNL[v]||unlocked(v)||!(prof.tok>0)||prof.master)return false;const label=v.startsWith('sk:')?(STK[v.slice(3)]?STK[v.slice(3)].n:v):(W[v]?W[v].n:v);if(!confirm(`Spend 1 unlock token to permanently unlock ${label}? It stays unlocked through every future prestige.`))return false;
  prof.perm=prof.perm||[];prof.perm.push(v);prof.tok--;save();showRank();try{ldRender()}catch(e){}return true}
 function sanitize(){const u=unlocked;if(!PRI.includes(L.p)||!u(L.p))L.p='AR';if(L.s&&(!SEC.includes(L.s)||!u(L.s)))L.s='MG';if(L.g&&!u(L.g))L.g=null;L.pa=fittedAttachments(L.p,L.pa.filter(u)).slice(0,LIM.pa);L.sa=fittedAttachments(L.s,L.sa.filter(u)).slice(0,LIM.sa);L.pk=L.pk.filter(u);if(!L.s)L.sa=[]}
@@ -188,7 +193,7 @@ function applyCamo(k){
 }
 /* material for a weapon held by another player: their camo by name, shown even if this player has not unlocked it */
 var crm={};function camoRm(k,n){if(!n)return;if(typeof n==='string'&&n.startsWith('pass/'))return passCamoMaterial(k,n);const c=allCamos(k).find(x=>x.n==n);if(!c)return;if(c.anim)return rfMat(c.n);return crm[c.n]||(crm[c.n]=new THREE.MeshLambertMaterial({map:tx[c.n]||(tx[c.n]=camoTex(c.c,c.s)),color:0xffffff}))}
-function myCamo(k){const season=passFinish(k);if(season)return season;const n=prof.camo[k];return n&&allCamos(k).some(x=>x.n==n&&x.ok)?n:''}
+function myCamo(k){if(window.SD_ENGINE_MOD)return SpartanMod.profile.cosmetics.camoFor(k)?.id||'';const season=passFinish(k);if(season)return season;const n=prof.camo[k];return n&&allCamos(k).some(x=>x.n==n&&x.ok)?n:''}
 function camoFx(){for(const n in rfm)rfm[n].uniforms.t.value=performance.now()/1000}
 $('#prest').onclick=doPrestige;showRank();
 
@@ -227,7 +232,7 @@ let lastAttackHead=false;
 let roomLocked=false,roomTicket='',roomRound=0,latestRoomRound=0,roomSequence=0;
 const roomTickets=new Map(),roomReceived=new Map(),recentDamage=new Map();
 const roomControlPackets=new Set(['hi','bye','identity','roster','admitted','removed','full','room-policy','room-denied',
- 'start','party-queue','party-ballot','party-sw','party-sw-launch']);
+ 'start','party-queue','party-ballot','party-sw','party-sw-launch','party-mod-launch','party-mod-link','party-mod-end']);
 function syncRoomLockControls(){
  for(const button of document.querySelectorAll('[data-room-lock]')){
   button.hidden=!(isHost&&net?.open&&!window.SD_SPLIT);
@@ -325,6 +330,7 @@ function netSend(m){
 function sendMatchPacket(link,data){const packet=gamePacket({...data,id:myId});if(packet)sendPeerPacket(link,packet)}
 function fwd(d,from){const packet=gamePacket(d);if(packet)sendRoomPacket(packet,from)}
 function netClose(){
+ window.SDPartyModRouter?.reset();
  roomOpening++;roomAuth=null;
  for(const link of pendingRoomLinks)try{link.close()}catch{}
  pendingRoomLinks.clear();
@@ -502,10 +508,10 @@ function bhDone(cn){
 }
 /* ---------- the host vets everything a guest sends before it acts on it or relays it ---------- */
 const guestPacketTypes=new Set(['s','hit','bh','dead','sh','chat','mark','sko','skh','skx','nuke','oi','bye','hi','identity',
- 'zqb','zqd','zqe','zqh','zqp','zqw','zqr','zqv','zdn','zmainuse','zjp','zkfieldreq','zkpr','party-sw','party-ballot','party-bench','vox-shots','vox-blast','tdh']);
+ 'zqb','zqd','zqe','zqh','zqp','zqw','zqr','zqv','zdn','zmainuse','zjp','zkfieldreq','zkpr','party-sw','party-ballot','party-bench','party-mod-link','vox-shots','vox-blast','tdh']);
 const guestRelayTypes=new Set(['s','hit','dead','sh','sko','skh','skx','nuke','oi','zqv','zdn']);
 const hostPacketTypes=new Set([...guestPacketTypes,'roster','start','admitted','removed','full','room-policy','room-denied',
- 'b','bsh','o','ob','f','z','breach','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','vox-update','tdx',
+ 'b','bsh','o','ob','f','z','breach','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','party-mod-launch','party-mod-end','vox-update','tdx',
  'zs','zb','zbt','zbs','zbl','zd','zg','zpg','zpu','zpc','zk','zrev','zmainhit','zmainnote','zmaincue','zmainwin','zjkit','zjwin','zkfield','zkp']);
 const netInteger=(value,max=100000)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const netPlayerId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value)&&
@@ -752,6 +758,7 @@ function reg(cn){
 }
 /* a connection ended. Players who say goodbye leave at once; anyone else gets 15 s to come back (flaky wifi, tab switches, ICE hiccups) before their body is removed */
 function netLost(cn){conns=conns.filter(x=>x!==cn);
+ window.SDPartyModRouter?.lost(cn);
  if(isHost){if(cn.blocked)return;if(cn.bye){dropPeer(cn.peer);return}if(cn.vf&&names[cn.peer]&&!grace[cn.peer]){if(run)feed(names[cn.peer]+' lost connection…');grace[cn.peer]=setTimeout(()=>{delete grace[cn.peer];dropPeer(cn.peer)},15000)}else if(cn.vf&&!names[cn.peer])roomTickets.delete(cn.peer);return}
  if(hostBye||!net){
   if(!conns.length){
@@ -875,8 +882,9 @@ function onMsg(d,cn){
  case'party-ballot':if(isHost&&matchSearch?.ballot&&d.ballot===matchSearch.ballot.id&&netInteger(d.choice,3))castBallot(d.choice,cn.peer);break;
  case'party-return':if(partyActive&&!isHost&&cn.peer===hostPid&&netOn)exitNetworkMatch(true);break;
  case'party-bench':if(partyActive&&isHost){const b=bots.find(b=>b.net&&b.id===cn.peer);if(b){b.al=0;b.m.visible=false}}break;
+ case'party-mod-launch':case'party-mod-link':case'party-mod-end':window.SDPartyModRouter?.receive(d,cn);break;
  case'start':
-  if(!isHost&&cn.peer===hostPid&&Number.isSafeInteger(d.round)&&d.round>latestRoomRound&&
+  if(!window.SDPartyModRouter?.mounted()&&!isHost&&cn.peer===hostPid&&Number.isSafeInteger(d.round)&&d.round>latestRoomRound&&
      hasOwn(MAPS,d.map)&&(d.mode==='Private'||hasOwn(MODES,d.mode))&&d.teams&&hasOwn(d.teams,myId)){
    if(partyActive){clearMatchSearch();partyBeforeMatch(d.map,d.mode)}
    latestRoomRound=d.round;setRoomRound(d.round);
@@ -1256,7 +1264,7 @@ function placeMultiplayerMarker(marker,x,z,icon,status,state){
 const mpReloadProgress=$('#mp-reload-progress'),mpReloadFill=mpReloadProgress.firstElementChild;
 function tickMultiplayerHud(camera){
  updateBreachHud();
- if(!eliminationCue.hidden&&(!run||t0>=eliminationUntil))eliminationCue.hidden=true;
+ tickCombatCues();
  const reloading=run&&!paused&&!P.dead&&rel>0&&relT>0;
  if(mpReloadProgress.hidden===reloading)mpReloadProgress.hidden=!reloading;
  if(reloading){
@@ -1367,6 +1375,7 @@ function menuCam(dt){gfxTick(dt);if(fin){finTick(dt);return}hideFP();ma+=dt*.12;
 /* lobby */
 $('#startnet').onclick=()=>{
  if(!privatePartyReady())return;
+ if(window.SDPartyModRouter?.label()){window.SDPartyModRouter.start();return}
  hostStart();
 };
 /* pause */
@@ -1376,12 +1385,12 @@ function matchIntel(){
  const place=1+rows.filter(row=>row.k>mine.k).length;
  return 'Kill rank '+place+' / '+rows.length+' · '+(shots?Math.round(100*hits/shots)+'% accuracy':'No shots fired');
 }
-function showPause(){skTabletClose();releaseArenaInput();stopArenaLoops();$('#match-intel').textContent=matchIntel();arenaSoundCaptions.clear();$('#pt').textContent=typeof netOn!='undefined'&&netOn?'Menu (the match keeps running)':'Paused';$('#aa2').value=String(AA);$('#sn2').value=sens;$('#fv2').value=fovBase;updateMatchModeration();syncRoomLockControls();$('#pause').style.display='block'}
+function showPause(){skTabletClose();releaseArenaInput();stopArenaLoops();$('#match-intel').textContent=matchIntel();$('#pt').textContent=typeof netOn!='undefined'&&netOn?'Menu (the match keeps running)':'Paused';$('#aa2').value=String(AA);$('#sn2').value=sens;$('#fv2').value=fovBase;updateMatchModeration();syncRoomLockControls();$('#pause').style.display='block'}
 function hidePause(){$('#pause').style.display='none';$('#pt').textContent='Paused'}
 $('#resume').onclick=()=>lockPtr();
 $('#aa2').onchange=e=>{AA=+e.target.value;$('#aa').value=e.target.value;saveSet()};$('#sn2').oninput=e=>{sens=+e.target.value;$('#sn').value=e.target.value;saveSet()};$('#sk').oninput=e=>shk=+e.target.value;
 function exitNetworkMatch(keepParty=false){
- run=0;over=1;paused=0;stopArenaLoops();document.exitPointerLock?.();hidePause();clearSquadMarks();arenaSoundCaptions.clear();zQuestResetCinema();
+ run=0;over=1;paused=0;stopArenaLoops();document.exitPointerLock?.();hidePause();clearSquadMarks();zQuestResetCinema();
  if(practiceSession){
   delete MAPS[practiceName];sel.map=practiceSession.map;practiceSession=null;mode=sel.mode;
   document.body.classList.remove('practice-range');
@@ -1530,16 +1539,17 @@ for(const button of gameFullscreenButtons){
  };
 }
 document.addEventListener('fullscreenchange',gameFullscreenChanged);
-let mouseCapturePending=false;
+let mouseCapturePending=false,keyboardAimActive=false;
 const mouseCaptureHint=$('#mouse-capture-hint');
 mouseCaptureHint.addEventListener('click',()=>lockPtr());
 function desktopMouse(){return !noLock&&!window.SD_SPLIT&&!R.xr.isPresenting}
 function syncMouseCaptureHint(){
- const show=mouseCapturePending&&run&&!paused&&!over&&!SK.tablet&&desktopMouse()&&!usingPad&&!isTouch
+ const show=mouseCapturePending&&!keyboardAimActive&&run&&!paused&&!over&&!SK.tablet&&desktopMouse()&&!usingPad&&!isTouch
   &&!jupiterIntroActive()&&!jovianInputBlocked()&&!sdGameRuntime?.uiOpen();
  if(mouseCaptureHint.hidden===show)mouseCaptureHint.hidden=!show;
 }
 function lockPtr(){
+ keyboardAimActive=false;
  if(window.SD_SPLIT||noLock){
   mouseCapturePending=false;paused=0;hidePause();syncMouseCaptureHint();
   if(noLock&&!window.SD_SPLIT)enterGameFullscreen().then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{});
@@ -1826,7 +1836,16 @@ function moveCalc(dt){
  return {f,s,spt:sprint,spd};
 }
 function playerScopeActive(){return !R.xr.isPresenting&&ST.ads>.85&&ST.optic?.zoom>=2}
-function ctlTick(dt){meleeTick(dt);if(P.dead){ST.adsIn=0;ST.ads=0;ST.slide=ST.dive=0}
+function ctlTick(dt){
+ if(!P.dead&&!paused&&!SK.tablet&&!jovianInputBlocked()&&!zQuestCutActive()&&!ST.mapOn&&!xrS){
+  const turn=(key.ArrowLeft?1:0)-(key.ArrowRight?1:0),look=(key.ArrowUp?1:0)-(key.ArrowDown?1:0);
+  if(turn||look){
+   const speed=dt*Math.max(.6,1.9*sens*fr);
+   yaw+=turn*speed;
+   pitch=cl(pitch+look*speed*.75,-1.45,1.45);
+  }
+ }
+ meleeTick(dt);if(P.dead){ST.adsIn=0;ST.ads=0;ST.slide=ST.dive=0}
  const tg=ST.adsIn&&!P.dead&&!P.mt?1:0;ST.ads+=(tg-ST.ads)*Math.min(1,dt*(tg?9*((cw()&&cw().ad)||1):12));if(ST.ads<.002)ST.ads=0;
  const hideCrosshair=!!tg||ST.ads>.05;
  if(hudCrosshair.hidden!==hideCrosshair)hudCrosshair.hidden=hideCrosshair;
@@ -1935,13 +1954,21 @@ function drawMap(){
  /* you: the arrow points where you look (world forward is (-sin yaw, -cos yaw); the arrow tip is drawn pointing up, so it is rotated by -yaw) */
  c.save();c.translate(X(P.x),Z(P.z));c.rotate(-yaw);c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=1.5;c.beginPath();c.moveTo(0,-10);c.lineTo(-6.5,8);c.lineTo(0,4);c.lineTo(6.5,8);c.closePath();c.fill();c.stroke();c.restore()}
 /* ---------- keyboard + mouse ---------- */
-function kbDown(e){if(jupiterIntroActive())return;const c=RB(e.code);if(['Space','Tab','AltLeft','F1','F3','F6','ControlLeft'].includes(c)||c.startsWith('Arrow'))e.preventDefault();key[c]=1;
+function kbDown(e){if(over||jupiterIntroActive())return;const c=RB(e.code);if(e.code.startsWith('Arrow')||['Fire','Space','Tab','AltLeft','F1','F3','F6','ControlLeft'].includes(c)||c.startsWith('Arrow'))e.preventDefault();const wasHeld=key[c];key[c]=1;
  if(jovianInputBlocked()||zQuestCutActive()&&!['F1','F3','F6','KeyO'].includes(c)){key[c]=0;return}
+ if(c==='Fire'||c.startsWith('Arrow'))keyboardAimActive=true;
  switch(c){
   case'Space':actJumpPress();break;
   case'ShiftLeft':if(!e.repeat){if(t0-ST.lastShift<.32&&ST.tacCd<=0)ST.tac=4;ST.lastShift=t0}break;
   case'KeyC':if(!e.repeat)actCrouch();break;case'ControlLeft':if(!e.repeat)actProne();break;case'AltLeft':ST.walk=1;break;
   case'KeyH':if(!e.repeat)ST.auto=ST.auto?0:1;break;
+  case'Fire':
+   if(P.dead||SK.tablet||ST.mapOn&&mode==='Zombies'&&sel.map===JUPITER_MAP||e.repeat&&!wasHeld){
+    key.Fire=0;break;
+   }
+   // Keep a tap until the next simulation update, even if keyup arrives first.
+   if(!e.repeat)key.FireTap=fresh=1;
+   break;
   case'KeyR':startRel();break;case'KeyV':if(!e.repeat)mvDown();break;case'KeyY':if(!e.repeat&&typeof actInspect=='function')actInspect();break;case'KeyE':if(!e.repeat)throwG();break;case'KeyQ':if(!e.repeat)actTactical();break;
   case'KeyF':if(!e.repeat)actInteract();break;case'KeyT':if(!e.repeat)actMount();break;case'KeyB':if(!e.repeat)actFireMode();break;
   case'KeyX':if(!e.repeat)actField();break;
@@ -2274,7 +2301,7 @@ function rifleBash(){if(t0<mn||P.dead||rel>0)return;mn=t0+.42;src='Melee';srcK='
 function meleeTick(dt){if(MB.t>0)MB.t-=dt;if(FI.t>0)FI.t-=dt;if(MV.flair>0)MV.flair-=dt;
  if(MV.down){MV.h+=dt;if(!MV.f&&MV.h>=.2){MV.f=1;if(!MV.eq)meleeDraw()}}
  if(P.dead||paused||over){MV.down=0;MV.eq=0}
- if(MV.eq){ST.adsIn=0;if(trig&&!P.dead&&t0>=mn)melee()}
+ if(MV.eq){ST.adsIn=0;if(combatTrigger()&&!P.dead&&t0>=mn)melee()}
  MV.hold=MV.eq;MV.draw+=((MV.eq?1:0)-MV.draw)*Math.min(1,dt*(MV.eq?11:9));if(MV.draw<.01)MV.draw=0}
 var meleeOut=()=>MV.draw>.03||kat.t>0||FI.t>0;
 /* weapon strike offsets used by the camera-held gun (see upd) */
@@ -2731,9 +2758,9 @@ function nfImpact(f,n){setTimeout(()=>{nfHit(n);const q=V(P.x+f.x*1.7,1.25,P.z+f
 
 /* ===================== pads.js ===================== */
 /* ---------- controller prompts: every on-screen button hint shows the buttons printed on YOUR controller (Xbox, PlayStation, Nintendo or Ouya).
-   The type is read from the gamepad id (Settings can force one). The same physical buttons do the same jobs on every pad; only the names and symbols change.
+   The type is read from the gamepad ID. The same physical buttons do the same jobs on every pad; only the names and symbols change.
    Nintendo pads also swap confirm and back in the menus (the right-hand button confirms), like every Nintendo game. Hints in the HUD, the menus and the help lists all follow. ---------- */
-var PG={on:false,type:'xbox',pref:'auto',tabI:0,rep:0,r3:false,dirty:1,h0:null,
+var PG={on:false,type:'xbox',tabI:0,rep:0,r3:false,dirty:1,h0:null,
  L:{xbox:{a:'A',b:'B',x:'X',y:'Y',lb:'LB',rb:'RB',lt:'LT',rt:'RT',view:'View',menu:'Menu',ls:'LS',rs:'RS',name:'Xbox'},
   ps:{a:'✕',b:'○',x:'□',y:'△',lb:'L1',rb:'R1',lt:'L2',rt:'R2',view:'Create',menu:'Options',ls:'L3',rs:'R3',name:'PlayStation'},
   ns:{a:'B',b:'A',x:'Y',y:'X',lb:'L',rb:'R',lt:'ZL',rt:'ZR',view:'−',menu:'+',ls:'L-Stick',rs:'R-Stick',name:'Nintendo'},
@@ -2753,22 +2780,21 @@ var PG={on:false,type:'xbox',pref:'auto',tabI:0,rep:0,r3:false,dirty:1,h0:null,
   k(PG.b('a'),'jump / stand / mantle'),k(PG.b('b'),'crouch / slide, hold: prone / dive'),k(PG.b('x'),'reload, hold: interact / buy / revive'),k(PG.b('y'),'swap weapon'),k('D-pad ↑','ping'),k('D-pad ↓','inventory, hold: night vision'),k('D-pad ←','fire mode'),k('D-pad →','killstreak'),k(PG.b('view'),'arena map, hold: scoreboard'),k(PG.b('menu'),'pause'),
   k('D-pad / stick','menus: move'),k(PG.ok(),'menus: press'),k(PG.back(),'menus: back'),k(l.lb+' / '+l.rb,'menus: previous / next tab or loadout slot'),k(PG.b('x')+' / '+PG.b('y'),'on-screen keyboard: backspace / space')].join('')},
  setOn(on){if(on===PG.on)return;PG.on=on;usingPad=on;PG.dirty=1;PG.refresh()},
- sync(g,any){if(g){const t=PG.pref=='auto'||PG.pref=='kb'?PG.detect(g):PG.pref;if(t!==PG.type){PG.type=t;PG.dirty=1}}if(any&&!PG.on&&PG.pref!='kb'){PG.on=true;usingPad=true;PG.dirty=1}if(PG.dirty)PG.refresh()},
- refresh(){PG.dirty=0;if(PG.busy)return;PG.busy=1;try{const h=$('#hint');if(h){if(PG.h0==null)PG.h0=h.textContent;const w=PG.on?PG.hint():PG.h0;if(h.textContent!==w)h.textContent=w}
+ sync(g,any){if(g){const t=PG.detect(g);if(t!==PG.type){PG.type=t;PG.dirty=1}}if(any&&!PG.on){PG.on=true;usingPad=true;PG.dirty=1}if(PG.dirty)PG.refresh()},
+ refresh(){PG.dirty=0;if(PG.busy)return;PG.busy=1;try{const h=$('#hint');if(h){if(PG.h0==null)PG.h0=h.textContent;const w=PG.on?PG.hint():typeof bindOf!=='function'?PG.h0:PG.h0.replace(/V \/ LMB|U katana|F use/g,label=>({
+   'V / LMB':keyName(bindOf('fire'))+' / LMB','U katana':keyName(bindOf('melee'))+' katana','F use':keyName(bindOf('use'))+' use'
+  })[label]);if(h.textContent!==w)h.textContent=w}
   for(const k of document.querySelectorAll('kbd')){if(k.closest('[data-pgskip]'))continue;const o=k.dataset.k0!=null?k.dataset.k0:(k.dataset.k0=k.textContent);let t=o;if(PG.on){const a=PG.KBM[o];if(a&&PG.A[a])t=PG.b(PG.A[a].b);else if(o=='LB'||o=='RB')t=PG.L[PG.type][o.toLowerCase()]}else{const a=PG.KBM[o];if(a&&typeof ctlKey=='function')t=ctlKey(a)}if(k.textContent!==t)k.textContent=t;k.classList.toggle('pg',PG.on&&t!==o)}
   if(PG.ctlB){const w=PG.on?PG.L[PG.type].name:'';PG.ctlH.textContent='Controller'+(w?' · '+w:'');const hh=PG.help();if(PG.ctlB.dataset.t!==hh){PG.ctlB.dataset.t=hh;PG.ctlB.innerHTML=hh}}
-  const s=$('#pgs');if(s&&s.value!==PG.pref)s.value=PG.pref}finally{PG.busy=0;if(PG.mo)PG.mo.takeRecords()}},
+ }finally{PG.busy=0;if(PG.mo)PG.mo.takeRecords()}},
  init(){const h=$('#hint');if(h)PG.h0=h.textContent;for(const e of document.querySelectorAll('#p-set h2')){const n=e.nextElementSibling;if(!n)continue;if(/Keyboard|VR/.test(e.textContent))n.dataset.pgskip=1;if(/^Controller/.test(e.textContent)){PG.ctlH=e;PG.ctlB=n;n.dataset.pgskip=1}}
-  try{const p=localStorage.getItem('sd-pad');if(p&&(p=='auto'||p=='kb'||PG.L[p]))PG.pref=p}catch(e){}
-  const s=$('#pgs');if(s){s.value=PG.pref;s.addEventListener('change',()=>{PG.pref=s.value;try{localStorage.setItem('sd-pad',PG.pref)}catch(e){}const g=gpGet();PG.type=PG.pref=='auto'||PG.pref=='kb'?(g?PG.detect(g):PG.type):PG.pref;PG.dirty=1;PG.applyPref();PG.refresh()})}
   /* menus and panels re-render themselves: translate their hints again whenever they change */
   let tm=0;PG.mo=new MutationObserver(()=>{if(PG.busy||tm)return;tm=setTimeout(()=>{tm=0;PG.refresh()},80)});PG.mo.observe(document.body,{childList:true,subtree:true});
   /* back to keyboard and mouse: the hints switch back too */
-  const off=()=>{if(!window.SD_SPLIT&&PG.on&&PG.pref=='auto')PG.setOn(false)};addEventListener('keydown',e=>{if(e.isTrusted)off()},true);addEventListener('mousedown',off,true);let mx=0;addEventListener('mousemove',e=>{mx+=Math.abs(e.movementX||0)+Math.abs(e.movementY||0);if(mx>40){mx=0;off()}else setTimeout(()=>{mx=0},400)},true);
-  const g=gpGet();if(g){PG.type=PG.pref=='auto'||PG.pref=='kb'?PG.detect(g):PG.pref}PG.applyPref();PG.refresh();
+  const off=()=>{if(!window.SD_SPLIT&&PG.on)PG.setOn(false)};addEventListener('keydown',e=>{if(e.isTrusted)off()},true);addEventListener('mousedown',off,true);let mx=0;addEventListener('mousemove',e=>{mx+=Math.abs(e.movementX||0)+Math.abs(e.movementY||0);if(mx>40){mx=0;off()}else setTimeout(()=>{mx=0},400)},true);
+  const g=gpGet();if(g)PG.type=PG.detect(g);PG.refresh();
   /* some browsers only announce a pad after its first button press: look for one every second (not while the keyboard or mouse is in use) */
-  let lastIn=0;for(const ev of['keydown','mousedown','mousemove'])addEventListener(ev,()=>{lastIn=performance.now()},true);setInterval(()=>{if(PG.pref!='auto'||PG.on)return;const gg=gpGet();if(gg&&performance.now()-lastIn>2500){PG.type=PG.detect(gg);PG.on=true;usingPad=true;PG.dirty=1;PG.refresh()}},1000)},
- applyPref(){if(PG.pref=='kb'){if(PG.on)PG.setOn(false)}else if(PG.pref!='auto'){PG.type=PG.pref;if(!PG.on){PG.on=true;usingPad=true;PG.dirty=1}}}};
+  let lastIn=0;for(const ev of['keydown','mousedown','mousemove'])addEventListener(ev,()=>{lastIn=performance.now()},true);setInterval(()=>{if(PG.on)return;const gg=gpGet();if(gg&&performance.now()-lastIn>2500){PG.type=PG.detect(gg);PG.on=true;usingPad=true;PG.dirty=1;PG.refresh()}},1000)}};
 PG.init();
 
 /* @sd-end */
@@ -2786,7 +2812,7 @@ Object.assign(CLS,{VA:'ASSAULT RIFLE',BP:'PUMP SHOTGUN',KTS:'TACTICAL SHOTGUN',R
 Object.assign(WDS,{
  SN:'A scoped primary rifle with a four-round magazine and a backup sight.',
  RL:'Free-fire secondary launcher. Rockets deal extra damage to enemy killstreaks.',
- LO:'Hold aim on an enemy killstreak until locked, then fire a guided rocket. Its missile only damages streaks.',
+ LO:'Keep an enemy streak on screen to lock on, then fire. Works from the hip and only damages streaks.',
  TEA:'Hold fire to pour a scalding stream. Vent after overheating. Effective within 38 metres in Multiplayer.',
  SW:'A compact bullpup with rear-fed magazines and low horizontal recoil. Unlocks at level 21.',
  LT:'A fast submachine gun with a top-mounted cassette. Excels in close quarters. Unlocks at level 28.',
@@ -3263,8 +3289,7 @@ function oiTick(dt){const aiLeft=bots.filter(b=>!b.net&&!b.out).length,humans=bo
 {const sl=$('#pbots'),pm=$('#pmode');if(sl){sl.oninput=()=>{$('#pbv').textContent=sl.value};const upd=()=>{const L_=$('#pbL');if(L_&&pm&&pm.value=='Private')L_.style.opacity=.45;else if(L_)L_.style.opacity=1};if(pm)pm.addEventListener('change',upd);upd()}}
 ;
 
-/* ---------- the pause menu always has EVERY setting: whatever other parts of the game add to the main Settings panel (Killcam, Chat, weapon hold animations,
-   threat indicators, enemy footstep audio, ...) is mirrored into the pause menu too, kept in sync both ways, and the original control's own handler still runs ---------- */
+/* Mirror the main settings in the pause menu and forward changes to the original controls. */
 {const q=s=>document.querySelector(s),mirrors=[];
  const keyOf=l=>{let t='';for(const n of l.childNodes)if(n.nodeType==3)t+=n.textContent;t=t.trim();return t||l.textContent.trim().slice(0,40)};
  const pull=()=>{for(const m of mirrors){const[c,cc,l,cp]=m;if(c.type=='checkbox')cc.checked=c.checked;else cc.value=c.value;cp.style.display=l.style.display}};
@@ -3374,6 +3399,7 @@ function idrLocal(){
  return look;
 }
 function idrCardProgress(id){
+ if(window.SD_ENGINE_MOD)return {unlocked:SpartanMod.profile.cosmetics.owned().cards?.includes(id)===true};
  const challenge=CHC.find(c=>c[5].includes(id));
  if(!challenge){
   const tier=passRewardTier('card',id);
@@ -4027,15 +4053,19 @@ function passLoad(){
 let pass=passLoad();
 function passTier(state=pass){return Math.floor(state.xp/PASS_XP)}
 function passOwns(type,id){
+ if(window.SD_ENGINE_MOD){
+  const owned=SpartanMod.profile.cosmetics.owned();
+  return (owned[{card:'cards',emblem:'emblems',operator:'operators'}[type]]||owned.season?.[type])?.includes(id)===true;
+ }
  return PASS_TRACK.some(({free,premium,bonus},tier)=>tier<passTier()&&
   (free?.[0]===type&&free[1]===id||pass.premium&&[premium,...bonus].some(([kind,key])=>kind===type&&key===id)));
 }
-function passExtra(type){return passOwns(type,pass[type])?pass[type]:''}
+function passExtra(type){if(window.SD_ENGINE_MOD)return SpartanMod.profile.cosmetics.equipped()[type]||'';return passOwns(type,pass[type])?pass[type]:''}
 function passTracer(){return mode!=='Zombies'?PASS_TRACERS[passExtra('tracer')]?.color:undefined}
 function lockerOwns(type,id){
  return type==='operator'&&(id==='recruit'||hasOwn(ZQUEST_OPERATORS,id)&&prof.zquest?.[id]===true)||passOwns(type,id);
 }
-function passOperator(){return lockerOwns('operator',pass.operator)?pass.operator:'recruit'}
+function passOperator(){if(window.SD_ENGINE_MOD)return SpartanMod.profile.cosmetics.skinFor()||'recruit';return lockerOwns('operator',pass.operator)?pass.operator:'recruit'}
 function passEmote(){return mode!=='Zombies'&&passOwns('emote',pass.emote)?pass.emote:7}
 function passGrant(draft){
  if(draft.premium){
@@ -4801,6 +4831,8 @@ function privateSetupStatus(){
  $('#private-connect').hidden=partyActive;
  $('#private-manage-party').hidden=!partyActive;
  $('#party-private-match').hidden=!ready;
+ $('#party-choose-mod').hidden=!ready;
+ window.SDPartyModRouter?.button();
  $('#private-status').textContent=guest?'The party leader chooses the settings and starts the match.':
   ready?'Choose your settings, then start the match.':partyActive?'Share your party code to invite a friend.':'Start or join a party to play online.';
 }
@@ -4847,8 +4879,13 @@ $('#party-create').onclick=startGameParty;
 $('#private-start-party').onclick=()=>{openGameParty();startGameParty()};
 $('#private-join-party').onclick=()=>{openGameParty();$('#party-join-code').focus()};
 $('#private-manage-party').onclick=openGameParty;
+$('#party-choose-mod').onclick=()=>{
+ if(!privatePartyReady())return;
+ partyDialog.close();document.querySelector('.mods-open')?.click();
+};
 $('#party-private-match').onclick=()=>{
  if(!privatePartyReady())return;
+ if(window.SDPartyModRouter?.label()){window.SDPartyModRouter.start();return}
  partyDialog.close();
  if($('#menu').style.display!=='block')setApp(app);
  openMenuPanel('priv');
@@ -4875,6 +4912,7 @@ partyReady=true;partyStatus();
 const stormfrontWeaponKey=key=>'sd-'+key.toLowerCase();
 let stormfrontFrame=null;
 function openStormfront(){
+ if(window.SD_ENGINE_MOD&&window.SD_MOD_CAMPAIGN_AVAILABLE){SpartanMod.setCampaign().catch(console.error);return}
  if(stormfrontFrame||window.SD_SPLIT||window.SD_MOD_SESSION)return;
  if(!window.SpartanStormfront){addEventListener('sd-ready',openStormfront,{once:true});return}
  document.exitPointerLock?.();
@@ -5145,7 +5183,7 @@ addEventListener('sd-ready',()=>{
    return close;
   },
   emote:(rig,id,elapsed,duration)=>emoPose(rig,id,elapsed,duration),
-  packs:()=>stormfrontMods(),
+  packs:()=>[],
   mods(){closeStormfront();document.querySelector('.mods-open')?.click()},
   gear:()=>({operator:passOperator(),operatorName:OPERATORS[passOperator()].name,
    operators:Object.entries(OPERATORS).filter(([id])=>lockerOwns('operator',id)).map(([id,def])=>[id,def.name]),
