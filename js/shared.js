@@ -795,7 +795,8 @@ function connectDataPeer(peer,id,preferRelay=false){
 }
 // An ICE negotiation can stall without emitting an error or a close event.
 // Try a fresh data channel while retaining the same signaling ID and invite.
-function connectRoomPeer(peer,id,attach,retrying,failed){
+const directRoomJoinTimeout=14000,directRoomJoinExtendedTimeout=30000;
+function connectRoomPeer(peer,id,attach,retrying,failed,{extendDirect=false}={}){
  let attempt=0;
  function start(){
   if(peer.destroyed)return;
@@ -804,10 +805,12 @@ function connectRoomPeer(peer,id,attach,retrying,failed){
   let link;
   try{link=connectDataPeer(peer,id,preferRelay)}catch{}
   let settled=false,timer;
-  function incomplete(){
+  function incomplete(reason){
    if(settled||link?.open)return;
    settled=true;
    clearTimeout(timer);
+   const ice=link?.peerConnection?.iceConnectionState;
+   const failure={reason,ice:ice&&ice!=='closed'?ice:link?.iceState};
    if(link){
     link.replacing=true;
     try{link.close()}catch{}
@@ -816,16 +819,24 @@ function connectRoomPeer(peer,id,attach,retrying,failed){
    if(attempt<2&&peer.open){
     retrying(link);
     queueMicrotask(start);
-   }else failed();
+   }else failed(failure);
   }
-  if(!link){incomplete();return}
+  if(!link){incomplete('setup');return}
   link.transportPending=true;
-  timer=setTimeout(incomplete,peer instanceof RoutedRoomPeer?26000:14000);
+  const routed=peer instanceof RoutedRoomPeer;
+  timer=setTimeout(()=>{
+   const pc=link.peerConnection,ice=pc?.iceConnectionState;
+   const negotiating=ice==='checking'||ice==='connected'||ice==='completed'||
+    ice==='new'&&(pc.iceGatheringState==='gathering'||pc.remoteDescription);
+   if(extendDirect&&!routed&&negotiating){
+    timer=setTimeout(()=>incomplete('timeout'),directRoomJoinExtendedTimeout-directRoomJoinTimeout);
+   }else incomplete('timeout');
+  },routed?26000:directRoomJoinTimeout);
   link.on('open',()=>{settled=true;link.transportPending=false;clearTimeout(timer)});
   // Install these before the lobby attaches its close handler so an early
   // ICE failure can try another transport without tearing down the party.
-  link.on('error',incomplete);
-  link.on('close',incomplete);
+  link.on('error',()=>incomplete('error'));
+  link.on('close',()=>incomplete('closed'));
   attach(link);
  }
  start();

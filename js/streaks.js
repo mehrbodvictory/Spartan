@@ -877,11 +877,11 @@ function dropPower(){
   if(/CONTESTED/i.test(t))return`<span class="tc warn">${E(t)}</span>`;if(/BLUE HOLDING/i.test(t))return`<span class="tc blue">${E(t)}</span>`;if(/RED HOLDING/i.test(t))return`<span class="tc red">${E(t)}</span>`;
   if(/^(Time|Round|Wave)\b/i.test(t))return`<span class="tc big">${E(t)}</span>`;if(/flag/i.test(t))return`<span class="tc ${/^Blue/i.test(t)?'blue':'red'}">${E(t)}</span>`;
   return`<span class="tc">${E(t)}</span>`};
- function render(){const t=ob.textContent.trim();if(t===last)return;last=t;if(!t){bar.innerHTML='';return}
+ function render(){const t=ob.textContent.trim();const label=mode==='Private'?'Free-for-all':mode;if(t===last?.text&&label===last.mode)return;last={text:t,mode:label};if(!t){bar.innerHTML='';return}
   let m=t.match(/^Blue\s+(\d+)\s*[-–]\s*(\d+)\s+Red(.*)$/)||t.match(/^Blue\s+(\d+)\s*·\s*Red\s+(\d+)(.*)$/);
   if(m){const a=+m[1],b=+m[2];let rest=m[3]||'',tg=0;const tm=rest.match(/(?:first to|\(first to)\s*(\d+)/i);if(tm)tg=+tm[1];rest=rest.replace(/\(?first to\s*\d+\)?/i,'');const chips=rest.split(/\s*·\s*/).map(chip).join('');
    const pa=tg?Math.min(100,a/tg*100):0,pb=tg?Math.min(100,b/tg*100):0;
-   bar.innerHTML=`<div class="tr"><div class="tt a"><i>BLUE</i><b>${a}</b><u style="width:${pa}%"></u></div><div class="tm">${tg?`<small>FIRST TO</small><b>${tg}</b>`:'<small>VS</small>'}</div><div class="tt b"><b>${b}</b><i>RED</i><u style="width:${pb}%"></u></div></div>${chips?`<div class="tcs">${chips}</div>`:''}`;return}
+   bar.innerHTML=`<div class="tr"><div class="tt a"><i>BLUE</i><b>${a}</b><u style="width:${pa}%"></u></div><div class="tm">${tg?`<small>${E(label||'Match')}</small><b>First to ${tg}</b>`:'<small>VS</small>'}</div><div class="tt b"><b>${b}</b><i>RED</i><u style="width:${pb}%"></u></div></div>${chips?`<div class="tcs">${chips}</div>`:''}`;return}
   bar.innerHTML=`<div class="tcs solo">${t.split(/\s*·\s*|\s{2,}/).map(chip).join('')}</div>`}
  new MutationObserver(render).observe(ob,{childList:true,characterData:true,subtree:true});
  render();

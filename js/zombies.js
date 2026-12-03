@@ -11142,7 +11142,7 @@ function eqCipher(o){const p=o.p.clone();eqS.cipher();eqRing(p,.5,20,.9,0x39ff7a
 /* marked enemies take 25% more damage */
 {const _hb=hitBot;hitBot=function(b,d,head,scale){if(b&&b.cph>0)d*=1.25;return _hb.call(this,b,d,head,scale)}}
 /* ---- HUD: lethal [E], second [X], tactical [Q] ---- */
-function eqHud(){if(!EQ.hud){const h=document.getElementById('hud');if(!h)return;const e=document.createElement('div');e.id='eqhud';h.appendChild(e);EQ.hud=e}
+function eqHud(){if(!EQ.hud){const h=document.getElementById('match-weapon');if(!h)return;const e=document.createElement('div');e.id='eqhud';h.appendChild(e);EQ.hud=e}
  const row=(key,sl)=>{if(!sl||!sl.n||mode==='Zombies'&&(sl.n==='Frag'||sl.n==='Flashbang'))return'';const c=sl.c,lab=(typeof ctlKey=='function'?ctlKey(key):key);return `<div class="eq ${c<=0?'out':''}"><kbd>${lab}</kbd><b>${sl.n}</b><i>${'●'.repeat(Math.max(0,Math.min(c,4)))||'—'}</i></div>`};
  const x=eqSlot(1),html=run?row('lethal',eqSlot(0))+row('x',x)+row('tactical',eqSlot(2))+(EQ.CH.length?`<div class="eq det"><kbd>${typeof ctlKey=='function'?ctlKey('det'):'G'}</kbd><b>DETONATE</b><i>${EQ.CH.length}</i></div>`:''):'';
  if(html!==EQ.hk){EQ.hk=html;EQ.hud.innerHTML=html}}
@@ -12110,7 +12110,6 @@ function drawTeaBeam(localView){
 }
 {const _t=LX.tick;LX.tick=function(dt){_t.call(this,dt);try{teaTick(dt)}catch(e){}}}
 /* HUD line for the ammo counter: heat instead of rounds */
-function teaAm(){const w=cw(),h=Math.round((1-Math.max(0,w.mag)/w.m)*100);return `${rel>0?'VENT':h+'%'}<small>${rel>0?'Venting steam…':'Heat'}`}
 /* sound: a pressurised hiss, a rolling boil under it and a thin whistle that climbs as the boiler heats; stops softly */
 function teaSound(on,heat){try{if(!on&&!TB.snd)return;ac=ac||new AudioContext();const c=ac;
  if(!TB.snd){const nb=c.createBuffer(1,c.sampleRate*2,c.sampleRate),a=nb.getChannelData(0);let p=0;for(let i=0;i<a.length;i++){p=p*.4+(Math.random()*2-1)*.6;a[i]=p}

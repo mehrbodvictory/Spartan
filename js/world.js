@@ -2635,17 +2635,38 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  const damage=String(dmA);if(hudDamage.style.opacity!==damage)hudDamage.style.opacity=damage;
  const crosshair=tg?'t':'';
  if(hudCrosshair.className!==crosshair)hudCrosshair.className=crosshair;
- const shield=P.msh>0?P.sh/P.msh*100:0,health=Math.max(0,P.hp/P.mhp*100);
+ const shield=P.msh>0?cl(P.sh/P.msh*100,0,100):0,health=P.mhp>0?cl(P.hp/P.mhp*100,0,100):0;
  if(shield!==hudShieldValue){hudShieldValue=shield;hudShield.style.width=shield+'%'}
  if(health!==hudHealthValue){hudHealthValue=health;hudHealth.style.width=health+'%'}
- const ammo=P.dead?(mode=='Zombies'?'Downed':'Respawning…'):`${cw().k==='TEA'?teaAm():cw().mag+'<small>'+(rel>0?'Reloading…':'/ '+cw().res)} · ${cw().pn||(mode!=='Zombies'&&passWeaponData(cw().k)?.name)||W[cw().k].n}${mode=='Zombies'&&typeof zAmmoX=='function'?zAmmoX():''}</small>`;
- if(ammoMarkup!==ammo){hudAmmo.innerHTML=ammo;ammoMarkup=ammo}
+ hudSet(hudShieldNumber,Math.max(0,Math.ceil(P.sh||0)));
+ hudSet(hudHealthNumber,Math.max(0,Math.ceil(P.hp||0)));
+ const shieldHidden=!(P.msh>0);
+ if(hudShieldRow.hidden!==shieldHidden)hudShieldRow.hidden=shieldHidden;
+ const weapon=cw(),tea=weapon?.k==='TEA';
+ if(P.dead||!weapon){
+  hudSet(hudMagazine,'');
+  hudSet(hudReserve,'');
+  hudSet(hudWeaponName,P.dead?(mode==='Zombies'?'Downed':'Respawning…'):'');
+  hudSet(hudWeaponStatus,'');
+ }else{
+  const reserve=tea?'Heat':String(weapon.res);
+  hudSet(hudMagazine,tea?Math.round((1-Math.max(0,weapon.mag)/weapon.m)*100)+'%':weapon.mag);
+  hudSet(hudReserve,tea?reserve:'/ '+reserve);
+  hudSet(hudWeaponName,weapon.pn||(mode!=='Zombies'&&passWeaponData(weapon.k)?.name)||W[weapon.k].n);
+  const melee=mode==='Zombies'&&typeof zAmmoX==='function'?zAmmoX().slice(3):'';
+  hudSet(hudWeaponStatus,rel>0?(tea?'Venting steam…':'Reloading…'):melee);
+ }
+ if(hudAmmo.classList.contains('incapacitated')!==Boolean(P.dead))hudAmmo.classList.toggle('incapacitated',!!P.dead);
 }
 const hudHit=$('#hm'),hudDamage=$('#dm'),hudCrosshair=$('#cx');
 const hudShield=$('#sh'),hudHealth=$('#hp'),hudAmmo=$('#am');
+const hudShieldNumber=$('#hud-shield-number'),hudHealthNumber=$('#hud-health-number'),hudShieldRow=hudShield.closest('.hud-vital');
+const hudMagazine=hudAmmo.querySelector('.hud-ammo-readout>b'),hudReserve=hudMagazine.nextElementSibling;
+const hudWeaponName=hudAmmo.querySelector('strong'),hudWeaponStatus=hudAmmo.querySelector('small');
 const objectiveText=$('#ob');
-function setObjectiveText(text){if(objectiveText.textContent!==text)objectiveText.textContent=text}
-let ammoMarkup='',hudShieldValue,hudHealthValue;
+function hudSet(element,value){const text=String(value);if(element.textContent!==text)element.textContent=text}
+function setObjectiveText(text){hudSet(objectiveText,text)}
+let hudShieldValue,hudHealthValue;
 let hudRecoilScale;
 var clk=new THREE.Clock(),onGameRender=null;
 const fpsLimitMin=30,fpsLimitUnlimited=241;
@@ -2749,7 +2770,7 @@ $('#go').onclick=()=>beginMatchSearch();$('#again').onclick=()=>{
  if(window.SD_SPLIT){parent.postMessage('spartan-restart-split',location.origin);return}
  if(!partyActive){startGame();return}
  const map=sel.map,m=mode;
- if(isHost){exitNetworkMatch(true);startNetworkMatch(map,m,true)}
+ if(isHost){exitNetworkMatch(true);startNetworkMatch(map,m,true,privateRound)}
  else{exitNetworkMatch(true);openGameParty()}
 };$('#tomenu').onclick=()=>{jovianResetPresentation();if(window.SD_MOD_SESSION)return exitNetworkMatch();if(window.SD_SPLIT){parent.postMessage('spartan-exit-split',location.origin);return}if(partyActive){exitNetworkMatch(true);return}netClose();for(const b of bots)S.remove(b.m);bots=[];clearFlags();buildMap();showRank();$('#end').style.display=$('#hud').style.display='none';$('#menu').style.display='block'};
 

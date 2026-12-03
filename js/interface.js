@@ -3,7 +3,7 @@
 /* ===================== mastery.js ===================== */
 /* ---------- Progression: levels 1-55, prestige 1-10, Prestige Master (to 1250), unlocks, weapon mastery, camos ---------- */
 var UNL={TEA:38,AR:1,MG:1,SMG:8,BR:16,MP:24,SG:32,'Extended Mag':2,'Compensator':6,'Laser Sight':12,'Fast Hands':18,'Long Barrel':28,'Hollow Point':40,Frag:1,Impact:22,Marathon:4,Scavenger:14,Overshield:26,'Spring Legs':36,'Second Wind':44,'Hardline':50,'Run & Gun':10,'Semtex':18,'Quick Fix':16,VMP:20,RG:30,CY:34,CT:12,MVR:1,TRB:22,TUR:26,SW:21,LT:28,PD:38};
-var CATS={Rifles:['AR','MVR','TRB','TUR','BR','VA','OH','SW','PD','SN'],'Close Quarters':['SMG','SG','VMP','BP','KTS','RD','LT'],Sidearms:['CT','MG','MP','RG','HC','AN'],'Launchers':['RL','LO'],'Power Weapons':['TEA'],Support:['CY']};
+var CATS={Rifles:['AR','MVR','TRB','TUR','BR','VA','OH','SW','PD','SN'],'Close Quarters':['SMG','SG','VMP','BP','KTS','RD','LT','DS'],Sidearms:['CT','MG','MP','RG','HC','AN'],'Launchers':['RL','LO'],'Power Weapons':['TEA'],Support:['CY']};
 var srcK='',prof=(()=>{try{const p=JSON.parse(localStorage.getItem('sd-prof'));if(p&&p.v==1)return p}catch(e){}return{v:1,lvl:1,xp:0,pres:0,master:0,ml:1,wk:{},camo:{}}})();
 var save=()=>{try{localStorage.setItem('sd-prof',JSON.stringify(prof))}catch(e){}},need=()=>prof.master?1500:1500+prof.lvl*10,nm=k=>W[k]?W[k].n:(k.startsWith('sk:')&&typeof STK!='undefined'&&STK[k.slice(3)]?STK[k.slice(3)].n+' (streak)':k),tx={};
 /* Prestige rules: going back to level 1 resets the unlocks (camos are never touched). What stays: items that were unlocked permanently with an unlock token (one earned per prestige),
@@ -29,19 +29,38 @@ const SEASON_WEAPONS=new Set(['SW','LT','PD']);
 function masteryPool(pool,key){
  return pool.filter(weapon=>!SEASON_WEAPONS.has(weapon)||weapon===key);
 }
-function camos(k){const w=wd(k),kc=[['Sand','#c8b27a',25],['Moss','#4f7a45',75],['Cobalt','#3d6ad6',150],['Crimson','#c0392b',225],['Violet','#8e44ad',300],['Neon','#29f0a0',375]].map(([n,c,r])=>({n,c,ok:w.k>=r,rq:r+' kills'})),
- pc=[['Ember','#ff7a2a'],['Frost','#8ad8ff'],['Aurora','#7affc8']].map(([n,c],i)=>({n,c,ok:w.p>=i+1,rq:'weapon prestige '+(i+1),pr:1})),
- gold=kc.every(c=>c.ok)&&w.k>=500,dia=masteryPool(CATS[catOf(k)]||[k],k).every(x=>wd(x).k>=500),dm=masteryPool(Object.keys(W),k).every(x=>wd(x).k>=500);
- const base=[...kc,...pc,{n:'Gold',c:'#ffc83a',ok:gold,rq:'500 kills',anim:1},{n:'Diamond',c:'#bff4ff',ok:dia,rq:'Gold on every '+catOf(k)+' weapon',anim:1},{n:'Dark Matter',c:'#1a0a2a',ok:dm,rq:'Diamond on every weapon',anim:1}],
- gmOk=base.every(c=>c.ok)&&zcamos(k).every(c=>c.ok);
- return[...base,{n:'Grandmaster',c:'#ffd34a',ok:gmOk,rq:'every other camo on this weapon, Multiplayer and Zombies',anim:1,gm:1}].map(c=>({...c,ok:c.ok||!!prof.all}))}
+const masteryWeapons=()=>[...new Set([...PRI,...SEC,'DS'])].filter(key=>W[key]&&!key.startsWith('mod:'));
+const multiplayerMastered=k=>wd(k).k>=500;
+const zombiesMastered=k=>(wd(k).z||0)>=500;
+function darkMatter(k){
+ const weapons=masteryWeapons();
+ if(!weapons.includes(k))weapons.push(k);
+ const done=weapons.filter(key=>multiplayerMastered(key)&&zombiesMastered(key)&&(wd(key).p||0)>=3).length;
+ const progress=[done+(prof.zbest>=20?1:0),weapons.length+1];
+ return {n:'Dark Matter',c:'#1a0a2a',ok:(progress[0]===progress[1])||!!prof.all,
+  rq:'earn every Multiplayer and Zombies challenge camo across the arsenal',progress,anim:1};
+}
+function camos(k){
+ const w=wd(k),category=catOf(k),pool=(category?CATS[category]:[k]).filter(key=>W[key]);
+ const kc=[['Sand','#c8b27a',25],['Moss','#4f7a45',75],['Cobalt','#3d6ad6',150],['Crimson','#c0392b',225],['Violet','#8e44ad',300],['Neon','#29f0a0',375]].map(([n,c,r])=>({n,c,ok:w.k>=r,rq:r+' kills'}));
+ const pc=[['Ember','#ff7a2a'],['Frost','#8ad8ff'],['Aurora','#7affc8']].map(([n,c],i)=>({n,c,ok:w.p>=i+1,rq:'weapon prestige '+(i+1),pr:1}));
+ const goldPool=masteryWeapons();
+ if(!goldPool.includes(k))goldPool.push(k);
+ const diamondProgress=[pool.filter(multiplayerMastered).length,pool.length];
+ const goldProgress=[goldPool.filter(multiplayerMastered).length,goldPool.length];
+ return [...kc,...pc,
+  {n:'Grandmaster',c:'#ffd34a',ok:multiplayerMastered(k),rq:'500 kills',anim:1},
+  {n:'Diamond',c:'#bff4ff',ok:diamondProgress[0]===diamondProgress[1],rq:category?'Grandmaster on every '+category+' weapon':'Grandmaster on this weapon',progress:diamondProgress,anim:1},
+  {n:'Gold',c:'#ffc83a',ok:goldProgress[0]===goldProgress[1],rq:'Diamond across the Multiplayer arsenal',progress:goldProgress,anim:1}
+ ].map(c=>({...c,ok:c.ok||!!prof.all}));
+}
 /* zombies camo track: its own set of camos, earned with zombie kills (and best round). Both tracks can be equipped in either mode. */
 function zcamos(k){const w=wd(k),z=w.z||0,zb=prof.zbest||0,
  kc=[['Rotted','#6b7a3a',25],['Bile','#9acd32',75],['Bone','#e3d8b8',150],['Blood','#8a1c1c',225],['Rust','#a5542a',300],['Toxic','#3cff7a',375]].map(([n,c,r])=>({n,c,ok:z>=r,rq:r+' zombie kills',s:'z'})),
  rc=[['Graveyard','#4a5a6a',10],['Wasteland','#b08a4a',15],['Hellscape','#c0301a',20]].map(([n,c,r])=>({n,c,ok:zb>=r,rq:'reach round '+r,s:'z'})),
- inf=kc.every(c=>c.ok)&&z>=500,nec=masteryPool(CATS[catOf(k)]||[k],k).every(x=>(wd(x).z||0)>=500),aby=masteryPool(Object.keys(W),k).every(x=>(wd(x).z||0)>=500);
+ inf=kc.every(c=>c.ok)&&z>=500,nec=masteryPool(CATS[catOf(k)]||[k],k).every(x=>(wd(x).z||0)>=500),aby=masteryPool(masteryWeapons(),k).every(zombiesMastered);
  return[...kc,...rc,{n:'Inferno',c:'#ff6a1a',ok:inf,rq:'500 zombie kills',anim:1},{n:'Necrotic',c:'#3cff9a',ok:nec,rq:'500 zombie kills on every '+catOf(k)+' weapon',anim:1},{n:'Abyss',c:'#14061e',ok:aby,rq:'500 zombie kills on every weapon',anim:1}].map(c=>({...c,ok:c.ok||!!prof.all}))}
-var allCamos=k=>[...camos(k),...zcamos(k)];
+var allCamos=k=>[...camos(k),...zcamos(k),darkMatter(k)];
 var okSet=()=>{const s=new Set();for(const k in W)for(const c of allCamos(k))if(c.ok)s.add(k+':'+c.n);return s};
 function announceCamoUnlocks(previous){
  const unlocks=new Map();
@@ -252,7 +271,7 @@ function lobbyList(){$('#plist').innerHTML=Object.entries(names).map(([id,nm])=>
  }).join('');
  for(const [index,id] of Object.keys(names).entries())appendPeerRemoval($('#plist').children[index],id);
  updateMatchModeration();syncRoomLockControls();
- $('#leave').style.display=net?'inline-block':'none';lobbyStageRender();if(partyReady)partyStatus()}
+ lobbyStageRender();if(partyReady)partyStatus()}
 var removedPeers=new Set();
 function appendPeerRemoval(row,id){
  if(!row||!isHost||id===myId||window.SD_SPLIT||!conns.some(c=>c.peer===id&&c.open&&!c.blocked))return;
@@ -313,7 +332,7 @@ function netClose(){
  removedPeers.clear();
  roomLocked=false;roomTicket='';roomTickets.clear();latestRoomRound=0;setRoomRound(0);
  partyActive=false;partyCode='';
- clearTimeout(rcTimer);rcTry=0;for(const k in grace){clearTimeout(grace[k]);delete grace[k]}for(const c of conns)try{if(c.open)sendPeerPacket(c,{t:'bye',id:myId})}catch(e){}for(const c of conns)try{c.close()}catch(e){}conns=[];if(net)try{net.destroy()}catch(e){}net=null;netOn=0;syncBackgroundMatch();isHost=0;names=Object.create(null);peerLooks.clear();scores={};document.body.classList.remove('net');$('#hostbox').style.display='none';lobbyList();if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}}
+ clearTimeout(rcTimer);rcTry=0;for(const k in grace){clearTimeout(grace[k]);delete grace[k]}for(const c of conns)try{if(c.open)sendPeerPacket(c,{t:'bye',id:myId})}catch(e){}for(const c of conns)try{c.close()}catch(e){}conns=[];if(net)try{net.destroy()}catch(e){}net=null;netOn=0;syncBackgroundMatch();isHost=0;names=Object.create(null);peerLooks.clear();scores={};document.body.classList.remove('net');lobbyList();if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}}
 /* a match ended: everybody stays connected and returns to the same lobby; only leaving the lobby disconnects */
 function netEnd(){netOn=0;syncBackgroundMatch();setRoomRound(0);scores={};document.body.classList.remove('net');if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}lobbyList();lobby(partyActive?(isHost?'Party ready for another match.':'Waiting for the leader to deploy.'):isHost?'Match over. Everyone is still here. Pick a mode and map, then press Start match.':'Match over. Waiting for the host to start the next one…')}
 async function roomAddress(code,party,opening){
@@ -344,7 +363,7 @@ async function hostMatch(localCode,wantsParty=false){
  peer.on('open',id=>{
   clearTimeout(signalingTimer);
   if(net!==peer)return;
-  myId=id;isHost=1;names[id]=myName;$('#code').textContent=code;$('#hostbox').style.display='block';
+  myId=id;isHost=1;names[id]=myName;
   lobby(partyActive?'Share this code. The leader controls deployment.':'Share this code. Press Start when everyone has joined.');lobbyList();
  });
  peer.on('connection',link=>{
@@ -359,7 +378,7 @@ async function hostMatch(localCode,wantsParty=false){
 async function joinMatch(value,wantsParty=false){
  if(window.SD_ENGINE_MOD){lobby('Stock online rooms are unavailable in an engine mod.');return}
  if(window.SD_MOD_SESSION)return;
- const raw=typeof value==='string'?value:$('#jc').value;
+ const raw=String(value||'');
  const code=window.SD_SPLIT?raw.trim().toUpperCase():readInviteCode(raw,wantsParty?partyInviteLength:inviteLength);
  if(!code){
   const line=wantsParty?'Enter the six-character party code.':'Enter the 12-character match code.';
@@ -388,9 +407,7 @@ async function joinMatch(value,wantsParty=false){
    if(link){clearTimeout(link.verifyTimer);pendingRoomLinks.delete(link)}
    if(net===peer&&opening===roomOpening)lobby('Trying another connection to the host…');
   },
-   ()=>failInitialJoin(peer,gameRelayAvailable?
-    'Could not reach the host over a direct or relayed connection. Ask the leader to reopen the room.':
-    'Could not open a direct connection. This copy of the game has no HTTPS relay.'));
+   failure=>failInitialJoin(peer,roomTransportFailure(failure)),{extendDirect:true});
  });
  peer.on('error',error=>{
   if(net!==peer)return;
@@ -663,6 +680,15 @@ function roomJoinFailure(cn){
  if(cn.channelOpened)return 'The connection opened, but room verification did not finish.';
  return 'The connection could not open before invite verification. Network: '+(cn.iceState||'channel never opened')+'.';
 }
+function roomTransportFailure({reason,ice}){
+ const message=ice==='failed'?'WebRTC could not establish a route to the host.':
+  reason==='timeout'?'The connection to the host timed out.':
+  reason==='setup'?'The browser could not start a connection to the host.':
+  reason==='closed'?'The connection closed before the room could open.':
+  'The connection failed before the room could open.';
+ const state=ice?' Last WebRTC state: '+ice+'.':'';
+ return message+state+(gameRelayAvailable?'':' This site has no HTTPS fallback.');
+}
 function reg(cn){
  const owner=net;
  cn.last=performance.now();cn.vf=0;cn.auth=roomAuth;
@@ -679,7 +705,8 @@ function reg(cn){
   }
  };
  const verifyLimit=window.SD_SPLIT?12000:25000;
- if(!cn.transportPending)cn.verifyTimer=setTimeout(timedOut,verifyLimit);
+ const openLimit=isHost&&!window.SD_SPLIT&&cn.peerConnection?directRoomJoinExtendedTimeout+5000:verifyLimit;
+ if(!cn.transportPending)cn.verifyTimer=setTimeout(timedOut,openLimit);
  cn.on('open',()=>{
   clearTimeout(cn.verifyTimer);
   if(net!==owner){cn.close();return}
@@ -692,7 +719,8 @@ function reg(cn){
   const pc=cn.peerConnection;if(!pc||cn.iceWatched===pc)return;cn.iceWatched=pc;
   cn.iceState=pc.iceConnectionState;
   pc.addEventListener('iceconnectionstatechange',()=>{
-   cn.iceState=pc.iceConnectionState;console.info('[net] ICE '+pc.iceConnectionState);
+   if(pc.iceConnectionState!=='closed')cn.iceState=pc.iceConnectionState;
+   console.info('[net] ICE '+pc.iceConnectionState);
   });
  };
  watchIce();cn.on('open',watchIce);cn.on('transport',watchIce);
@@ -889,13 +917,15 @@ function addNetBot(id,team){const b=addBot(1e9,1,peerLooks.get(id)?.operator||'r
 function hostStart(){let m=$('#pmode').value,map=$('#pm').value;PBOTS=Math.max(0,Math.min(12,+($('#pbots')&&$('#pbots').value)));if(isNaN(PBOTS))PBOTS=null;const pick=a=>a[Math.random()*a.length|0];
  if(m=='Zombies'){if(Object.keys(names).length>4)return lobby('Zombies supports up to 4 players');map=(()=>{const v=$('#pm')&&$('#pm').value;return MAPS[v]&&MAPS[v].zm?v:(MAPS[sel.zmap]&&MAPS[sel.zmap].zm?sel.zmap:Object.keys(MAPS).find(k=>MAPS[k].zm))})()}
  else{if(m=='?'||m!=='Private'&&!hasOwn(MODES,m))m=randomMultiplayerMode(true);if(!hasOwn(MAPS,map)||MAPS[map].zm)map=pick(Object.keys(MAPS).filter(k=>!MAPS[k].zm))}
- startNetworkMatch(map,m,partyActive);
+ startNetworkMatch(map,m,partyActive,true);
 }
-function startNetworkMatch(map,m,asParty=false){
+let privateRound=false;
+function startNetworkMatch(map,m,asParty=false,custom=false){
  if(m===RELAY_BREACH)map=SWITCHYARD;
  if(!isHost||!net?.open||(asParty&&run))return;
  const team=['Team Deathmatch','Capture the Flag','Domination','Hardpoint','Kill Confirmed',RELAY_BREACH].includes(m),teams={};
- Object.keys(names).forEach((id,k)=>{teams[id]=m==='Zombies'||team&&asParty?'A':team?(k%2?'B':'A'):id});
+ privateRound=custom;
+ Object.keys(names).forEach((id,k)=>{teams[id]=m==='Zombies'||team&&asParty&&!custom?'A':team?(k%2?'B':'A'):id});
  if(asParty)partyBeforeMatch(map,m);
  setRoomRound(++latestRoomRound);
  const guide=sel.zguide==='directed'?'directed':'normal';
@@ -953,7 +983,6 @@ function showMenuPanel(page){
  panel.scrollTop=0;toggleProfile(false);
 }
 function openMenuPanel(page,focus=true){
- if(page==='priv'&&partyActive){openGameParty();return}
  if(page==='deployment')page=playPanel();
  const button=$('#nav [data-p="'+page+'"].'+app);
  if(button)button.click();else showMenuPanel(page);
@@ -962,7 +991,7 @@ function openMenuPanel(page,focus=true){
   (panel?.querySelector('[data-initial-focus]:not(:disabled)')||first||button)?.focus({preventScroll:true});
  }
 }
-for(const b of $$('#nav button[data-p]'))b.onclick=()=>{if(b.dataset.p==='priv'&&partyActive)openGameParty();else showMenuPanel(b.dataset.p)};
+for(const b of $$('#nav button[data-p]'))b.onclick=()=>{showMenuPanel(b.dataset.p);if(b.dataset.p==='priv'&&partyReady)partyStatus()};
 $('#settings-open').onclick=()=>openMenuPanel('set');
 $('#menu').addEventListener('click',e=>{
  const b=e.target.closest('button[data-panel]');
@@ -1228,7 +1257,7 @@ const mpReloadProgress=$('#mp-reload-progress'),mpReloadFill=mpReloadProgress.fi
 function tickMultiplayerHud(camera){
  updateBreachHud();
  if(!eliminationCue.hidden&&(!run||t0>=eliminationUntil))eliminationCue.hidden=true;
- const reloading=run&&!paused&&multiplayerMovement()&&rel>0&&relT>0;
+ const reloading=run&&!paused&&!P.dead&&rel>0&&relT>0;
  if(mpReloadProgress.hidden===reloading)mpReloadProgress.hidden=!reloading;
  if(reloading){
   const width=Math.round(cl(1-rel/relT,0,1)*100)+'%';
@@ -1336,7 +1365,10 @@ zMapScreen();goHome();
 var _sr=showRank;showRank=function(){_sr();$('#xpf').style.width=(prof.master||prof.lvl>=55?100:prof.xp/need()*100)+'%'};showRank();
 function menuCam(dt){gfxTick(dt);if(fin){finTick(dt);return}hideFP();ma+=dt*.12;gun.visible=false;C.fov=70;C.updateProjectionMatrix();const r=H*.75;C.position.set(Math.cos(ma)*r,11,Math.sin(ma)*r);C.lookAt(0,1.5,0)}
 /* lobby */
-$('#leave').onclick=()=>{netClose();lobby('You left the lobby')};$('#host').onclick=hostMatch;$('#join').onclick=joinMatch;$('#startnet').onclick=()=>{if(conns.length<1)return lobby('Waiting for at least one friend to join');hostStart()};
+$('#startnet').onclick=()=>{
+ if(!privatePartyReady())return;
+ hostStart();
+};
 /* pause */
 function matchIntel(){
  if(mode==='Zombies')return '';
@@ -1467,7 +1499,7 @@ function podClear(){if(podG){S.remove(podG);podG=null}zcr=[];figs=[];conf=[];fLa
 function finStop(){jovianResetPresentation();podClear();fin=0;fs='';netBd=netSc=null;const F=$('#fin');F.style.display='none';F.className=''}
 /* podium done: back to the main menu (fades from black) */
 function toMenu(){if(window.SD_MOD_SESSION)modRestoreLoadout();if(window.SD_SPLIT){parent.postMessage('spartan-restart-split',location.origin);fs='';return}podClear();fin=0;fs='';netBd=netSc=null;if(net&&(isHost||conns.length))netEnd();else netClose();for(const b of bots)S.remove(b.m);bots=[];for(const g of grs)S.remove(g.m);grs=[];clearFlags();endDeath();buildMap();hideFP();showRank();
- $('#hud').style.display=$('#end').style.display='none';$('#menu').style.display='block';if(partyActive)openMenuPanel(playPanel(),false);else if(net)$('#nav button.'+app+'[data-p="priv"]').click();const F=$('#fin');F.className='blk';void F.offsetWidth;F.className='';setTimeout(()=>{if(!fin)F.style.display='none'},600)}
+ $('#hud').style.display=$('#end').style.display='none';$('#menu').style.display='block';if(partyActive)openMenuPanel(playPanel(),false);else if(net)openMenuPanel('priv',false);const F=$('#fin');F.className='blk';void F.offsetWidth;F.className='';setTimeout(()=>{if(!fin)F.style.display='none'},600)}
 
 /* ===================== touch.js ===================== */
 /* ---------- mobile touch controls + no-zoom / no-copy protections ---------- */
@@ -2044,7 +2076,7 @@ function menuBox(){return['#osk','#mods-panel[open]','#game-party[open]','#dev',
 function clickables(box){
  const scope=box.id==='menu'?['.menu-header','#menu .pn.on'].map($).filter(Boolean):[box];
  return scope.flatMap(node=>[...node.querySelectorAll('button,select,input,textarea,a[href],summary,[role="button"]')]
-  .filter(e=>!e.disabled&&!e.closest('[hidden]')&&vis(e)));
+  .filter(e=>!e.matches(':disabled')&&!e.closest('[hidden]')&&vis(e)));
 }
 function spatial(els,cur,dx,dy){const r=cur.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let best=null,bs=1e9;for(const e of els){if(e===cur)continue;const q=e.getBoundingClientRect(),vx=q.left+q.width/2-cx,vy=q.top+q.height/2-cy,along=vx*dx+vy*dy;if(along<=2)continue;const s=along+Math.abs(vx*dy-vy*dx)*2.2;if(s<bs){bs=s;best=e}}return best}
 function menuAct(el,back){const t=el.tagName;if(t=='SELECT'){el.selectedIndex=(el.selectedIndex+(back?el.options.length-1:1))%el.options.length;el.dispatchEvent(new Event('change',{bubbles:true}))}else if(t=='INPUT'&&el.type=='range'){}else if((t=='INPUT'&&el.type!='checkbox'&&el.type!='range')||t=='TEXTAREA'&&!el.readOnly)openOSK(el);else if(el.id=='resume')resumeAny();else el.click()}
@@ -2089,7 +2121,7 @@ function menuNav(g,dt){
 /* ---------- on-screen keyboard (used by controller and VR for the name and match code boxes) ---------- */
 var oskT=null;
 function openOSK(inp){const o=$('#osk');if(!o.dataset.b){o.dataset.b=1;const rows=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM'];o.innerHTML=rows.map(r=>'<div class="r">'+[...r].map(c=>`<button data-k="${c}">${c}</button>`).join('')+'</div>').join('')+'<div class="r"><button data-k="-">-</button><button data-k=" " style="min-width:200px">space</button><button data-k="⌫">⌫</button><button data-k="OK" style="min-width:90px">Done</button></div>';
-  o.onclick=e=>{const b=e.target.closest('button');if(!b||!oskT)return;const k=b.dataset.k;if(k=='OK')return closeOSK();let v=oskT.value;if(k=='⌫')v=v.slice(0,-1);else if(!oskT.maxLength||oskT.maxLength<0||v.length<oskT.maxLength)v+=(oskT.matches('#jc,#party-join-code')?k:(v.length?k.toLowerCase():k));oskT.value=v;oskT.dispatchEvent(new Event('input',{bubbles:true}));oskT.dispatchEvent(new Event('change',{bubbles:true}))}}
+  o.onclick=e=>{const b=e.target.closest('button');if(!b||!oskT)return;const k=b.dataset.k;if(k=='OK')return closeOSK();let v=oskT.value;if(k=='⌫')v=v.slice(0,-1);else if(!oskT.maxLength||oskT.maxLength<0||v.length<oskT.maxLength)v+=(oskT.matches('#party-join-code')?k:(v.length?k.toLowerCase():k));oskT.value=v;oskT.dispatchEvent(new Event('input',{bubbles:true}));oskT.dispatchEvent(new Event('change',{bubbles:true}))}}
  const dialog=inp.closest('dialog[open]');if(dialog)dialog.append(o);
  oskT=inp;o.style.display='block';const f=o.querySelector('button');f&&f.focus()}
 function closeOSK(){const o=$('#osk');o.style.display='none';if(o.parentElement!==document.body)document.body.append(o);if(oskT&&vis(oskT))oskT.focus({preventScroll:true});oskT=null}
@@ -3074,8 +3106,11 @@ function cuPreview(k,cn,view){const key=k+'|'+(cn||'')+'|'+view+'|'+attsFor(k).j
   /* the camera looks along -x for the side view so the muzzle points left, like the reference */
   cam.position.copy(ct).addScaledVector(dv,dist);cam.up.set(0,view==2?0:1,view==2?-1:0);cam.lookAt(ct);cuRen.render(sc,cam);return CU.img[key]=cuRen.domElement.toDataURL('image/png')}catch(e){return CU.img[key]=''}}
 function cuTile(k,c){if(c.anim)return null;if(!CU.tiles[c.n]){try{const t=tx[c.n]||(tx[c.n]=camoTex(c.c,c.s));CU.tiles[c.n]=t.image.toDataURL('image/png')}catch(e){CU.tiles[c.n]=''}}return CU.tiles[c.n]}
-var cuNeed=(k,c,z)=>{const w=wd(k),m=/^(\d+)/.exec(c.rq||'');if(c.pr)return[w.p,+(c.rq.match(/\d+/)||[1])[0]];if(c.rq&&/zombie kills$/.test(c.rq)&&m)return[w.z||0,+m[1]];if(c.rq&&/ kills$/.test(c.rq)&&m)return[w.k,+m[1]];if(/^reach round/.test(c.rq||''))return[prof.zbest||0,+c.rq.match(/\d+/)[0]];return[c.ok?1:0,1]};
-function cuList(){const k=CU.k,z=CU.track=='zm',L=z?zcamos(k):camos(k);return{all:L,groups:z?[['UNDEAD',L.slice(0,6)],['SPECIAL',L.slice(6,9)],['MASTERY',L.slice(9)]]:[['MILITARY',L.slice(0,6)],['SPECIAL',L.slice(6,9)],['MASTERY',L.slice(9)]]}}
+var cuNeed=(k,c)=>{if(c.progress)return c.progress;const w=wd(k),m=/^(\d+)/.exec(c.rq||'');if(c.pr)return[w.p,+(c.rq.match(/\d+/)||[1])[0]];if(c.rq&&/zombie kills$/.test(c.rq)&&m)return[w.z||0,+m[1]];if(c.rq&&/ kills$/.test(c.rq)&&m)return[w.k,+m[1]];if(/^reach round/.test(c.rq||''))return[prof.zbest||0,+c.rq.match(/\d+/)[0]];return[c.ok?1:0,1]};
+function cuList(){
+ const k=CU.k,z=CU.track==='zm',track=z?zcamos(k):camos(k),final=darkMatter(k);
+ return {all:[...track,final],groups:[[z?'UNDEAD':'MILITARY',track.slice(0,6)],['SPECIAL',track.slice(6,9)],['MASTERY',track.slice(9)],['COMPLETIONIST',[final]]]};
+}
 function custOpen(k,track){CU.k=W[k]?k:'AR';if(track)CU.track=track;CU.tab='ch';CU.sel=prof.camo[CU.k]||null;CU.view=0;showMenuPanel('cust');custRender();$('#p-cust h2')?.focus({preventScroll:true})}
 function custBack(){openMenuPanel(CU.back||'load')}
 function custRender(){const e=$('#p-cust');if(!e)return;const k=CU.k,w=wd(k),{all,groups}=cuList(),eq=prof.camo[k]||'',cur=CU.sel&&all.find(c=>c.n==CU.sel)||null,tr=prof.trk;
@@ -3244,15 +3279,15 @@ function oiTick(dt){const aiLeft=bots.filter(b=>!b.net&&!b.out).length,humans=bo
 
 /* Player identity. Peers exchange card IDs and bounded shape layers. */
 const IDR_CARDS = {
- field: {name:'Field Issue', ink:'#84d2cc', shade:'#244842', art:'M190 58 248 8H316L252 58ZM244 58 291 16H344L298 58Z'},
- breach: {name:'Breach Point', ink:'#ffb175', shade:'#753a29', art:'M179 58 213 9H235L213 38H252L233 58ZM240 58 276 0H310L283 39H320L301 58Z'},
- iron: {name:'Iron Standard', ink:'#ffda86', shade:'#76572d', art:'M222 3H310V31L265 56 222 31ZM236 10H296V27L265 45 236 27Z M244 14H286L265 36Z'},
- sight: {name:'Clear Sight', ink:'#9ad7ff', shade:'#254c78', art:'M260 4A26 26 0 1 0 260 56 26 26 0 1 0 260 4ZM260 11A19 19 0 1 1 260 49 19 19 0 1 1 260 11Z M258 0H262V21H258ZM258 39H262V60H258ZM230 28H251V32H230ZM269 28H290V32H269Z'},
- zero: {name:'Absolute Zero', ink:'#c3e9ff', shade:'#274a70', art:'M200 58 231 13 246 29 269 1 315 58H290L269 27 251 52 234 32 218 58Z M178 58 195 34 208 50 201 58Z'},
- summit: {name:'High Ground', ink:'#d7eb85', shade:'#535d30', art:'M182 58 218 34 233 42 272 4 325 58H309L272 18 251 48 239 47 226 58Z M255 58 273 34 293 58Z'},
- dominion: {name:'Dominion', ink:'#f9cf78', shade:'#714221', art:'M219 15 244 29 265 7 286 29 311 15 301 42H229ZM233 48H297V54H233Z M259 30 265 23 271 30 265 37Z'},
- ribbons: {name:'Ribbon Rack', ink:'#f4a9c8', shade:'#6a3857', art:'M216 2H238V37L227 49 216 37ZM247 2H271V44L259 58 247 44ZM280 2H302V37L291 49 280 37Z'},
- laurels: {name:'Laureate', ink:'#c4b3ff', shade:'#513a77', art:'M254 55C228 51 218 31 223 11 233 16 236 26 233 34 239 32 244 37 243 43 251 44 253 49 254 55ZM270 55C296 51 306 31 301 11 291 16 288 26 291 34 285 32 280 37 281 43 273 44 271 49 270 55ZM262 9 269 22 282 24 273 34 275 47 262 41 249 47 251 34 242 24 255 22Z'}
+ field: {theme:'field',name:'Field Issue', ink:'#84d2cc', shade:'#244842', art:'M190 58 248 8H316L252 58ZM244 58 291 16H344L298 58Z'},
+ breach: {theme:'breach',name:'Breach Point', ink:'#ffb175', shade:'#753a29', art:'M179 58 213 9H235L213 38H252L233 58ZM240 58 276 0H310L283 39H320L301 58Z'},
+ iron: {theme:'iron',name:'Iron Standard', ink:'#ffda86', shade:'#76572d', art:'M222 3H310V31L265 56 222 31ZM236 10H296V27L265 45 236 27Z M244 14H286L265 36Z'},
+ sight: {theme:'sight',name:'Clear Sight', ink:'#9ad7ff', shade:'#254c78', art:'M260 4A26 26 0 1 0 260 56 26 26 0 1 0 260 4ZM260 11A19 19 0 1 1 260 49 19 19 0 1 1 260 11Z M258 0H262V21H258ZM258 39H262V60H258ZM230 28H251V32H230ZM269 28H290V32H269Z'},
+ zero: {theme:'zero',name:'Absolute Zero', ink:'#c3e9ff', shade:'#274a70', art:'M200 58 231 13 246 29 269 1 315 58H290L269 27 251 52 234 32 218 58Z M178 58 195 34 208 50 201 58Z'},
+ summit: {theme:'summit',name:'High Ground', ink:'#d7eb85', shade:'#535d30', art:'M182 58 218 34 233 42 272 4 325 58H309L272 18 251 48 239 47 226 58Z M255 58 273 34 293 58Z'},
+ dominion: {theme:'dominion',name:'Dominion', ink:'#f9cf78', shade:'#714221', art:'M219 15 244 29 265 7 286 29 311 15 301 42H229ZM233 48H297V54H233Z M259 30 265 23 271 30 265 37Z'},
+ ribbons: {theme:'ribbons',name:'Ribbon Rack', ink:'#f4a9c8', shade:'#6a3857', art:'M216 2H238V37L227 49 216 37ZM247 2H271V44L259 58 247 44ZM280 2H302V37L291 49 280 37Z'},
+ laurels: {theme:'laurels',name:'Laureate', ink:'#c4b3ff', shade:'#513a77', art:'M254 55C228 51 218 31 223 11 233 16 236 26 233 34 239 32 244 37 243 43 251 44 253 49 254 55ZM270 55C296 51 306 31 301 11 291 16 288 26 291 34 285 32 280 37 281 43 273 44 271 49 270 55ZM262 9 269 22 282 24 273 34 275 47 262 41 249 47 251 34 242 24 255 22Z'}
 };
 const IDR_SHAPES = [
  ['Shield','M9 8H91V56Q91 76 50 96 9 76 9 56Z'],
@@ -3266,8 +3301,15 @@ const IDR_SHAPES = [
  ['Crescent','M75 11a44 44 0 1 0 0 78C43 95 25 68 29 49 32 29 48 15 75 11Z'],
  ['Flame','M52 4c12 23 39 36 39 57a41 41 0 0 1-82 0c0-15 11-28 18-37 1 16 8 21 12 21-1-17 5-29 13-41Zm2 55c-5 10-15 19-15 25a14 14 0 0 0 28 0c0-9-7-15-13-25Z'],
  ['Crosshair','M42 5H58V31H42ZM42 69H58V95H42ZM5 42H31V58H5ZM69 42H95V58H69ZM50 40 60 50 50 60 40 50Z'],
- ['Bar','M4 35H96V65H4Z']
+ ['Bar','M4 35H96V65H4Z'],
+ ['Square','M8 8H92V92H8Z'],
+ ['Triangle','M50 4 98 93H2Z'],
+ ['Hexagon','M25 7H75L100 50 75 93H25L0 50Z'],
+ ['Heart','M50 92 12 54C-17 25 23-9 50 25 77-9 117 25 88 54Z'],
+ ['Arrow','M48 6 97 50 48 94V69H5V31H48Z'],
+ ['Burst','M51 1 63 30 88 11 84 40 100 50 82 62 90 90 64 77 50 99 37 77 9 91 19 62 0 49 17 38 11 11 38 29Z']
 ];
+const IDR_CLASSIC_SHAPES=12;
 const IDR_COLORS = [
  ['Ivory','#f2f3e8'], ['Graphite','#222c3a'], ['Amber','#ffbc57'], ['Ember','#ff7657'],
  ['Crimson','#e74462'], ['Cobalt','#7098fa'], ['Ice','#8fe8ff'], ['Mint','#65deb7'],
@@ -3282,20 +3324,37 @@ const IDR_PRESETS = {
  wings: {name:'Night Wings', layers:[[7,11,30,47,62,-19,100],[7,11,70,47,62,161,100],[2,1,50,52,54,0,100],[2,6,50,50,29,0,100]]}
 };
 const IDR_DEFAULT = {card:'field', emblem:'aegis'};
-const IDR_MAX_LAYERS = 8;
-const IDR_RANGES = [
- {slot:2, name:'Position X', min:0, max:100, unit:'%'},
- {slot:3, name:'Position Y', min:0, max:100, unit:'%'},
- {slot:4, name:'Size', min:10, max:100, unit:'%'},
- {slot:5, name:'Rotation', min:-180, max:180, unit:'°'},
- {slot:6, name:'Opacity', min:20, max:100, unit:'%'}
+const IDR_MAX_LAYERS=48, IDR_MAX_POINTS=1700, IDR_STROKE_POINTS=160;
+const IDR_RANGES=[
+ {slot:2,name:'Position X',min:0,max:100,unit:'%'},
+ {slot:3,name:'Position Y',min:0,max:100,unit:'%'},
+ {slot:4,name:'Size',min:10,max:200,unit:'%'},
+ {slot:5,name:'Rotation',min:-180,max:180,unit:'°'},
+ {slot:6,name:'Opacity',min:1,max:100,unit:'%'}
 ];
-const IDR_BOUNDS = [{min:0,max:IDR_SHAPES.length-1}, {min:0,max:IDR_COLORS.length-1}, ...IDR_RANGES];
-
+const idrRGB=color=>typeof color==='string'&&/^#[a-f\d]{6}$/i.test(color);
+const idrColor=color=>idrRGB(color)?color:IDR_COLORS[color][1];
+const idrInt=(value,min,max)=>Number.isInteger(value)&&value>=min&&value<=max;
+const idrPoints=layer=>layer[8]?.length/4||0;
 function idrLayers(value){
- if(!Array.isArray(value)||!value.length||value.length>IDR_MAX_LAYERS)return null;
- if(!value.every(layer=>Array.isArray(layer)&&layer.length===IDR_BOUNDS.length&&
-   IDR_BOUNDS.every(({min,max},i)=>Number.isInteger(layer[i])&&layer[i]>=min&&layer[i]<=max)))return null;
+ if(!Array.isArray(value)||value.length>IDR_MAX_LAYERS)return null;
+ let points=0;
+ for(const layer of value){
+  if(!Array.isArray(layer)||(layer.length!==7&&layer.length!==9))return null;
+  const [shape,color]=layer;
+  if(!idrRGB(color)&&!idrInt(color,0,IDR_COLORS.length-1))return null;
+  if(!IDR_RANGES.every(({slot,min,max})=>idrInt(layer[slot],min,max)))return null;
+  if(layer.length===7){
+   if(!idrInt(shape,0,IDR_SHAPES.length-1))return null;
+  }else{
+   const [, , , , , , ,width,path]=layer;
+   if((shape!==-1&&shape!==-2)||!idrInt(width,1,35)||typeof path!=='string'||
+      path.length<4||path.length>IDR_STROKE_POINTS*4||path.length%4||!/^[a-z0-9]+$/.test(path)||
+      path.match(/../g).some(coord=>parseInt(coord,36)>1000))return null;
+   points+=idrPoints(layer);
+   if(points>IDR_MAX_POINTS)return null;
+  }
+ }
  return value.map(layer=>layer.slice());
 }
 function idrRead(value){
@@ -3303,7 +3362,7 @@ function idrRead(value){
  const layers=value?.emblem==='custom'?idrLayers(value.layers):null;
  const operator=operatorId(value?.operator);
  const extras={operator,charm:idrExtra('charm',value?.charm),title:idrExtra('title',value?.title),tracer:idrExtra('tracer',value?.tracer)};
- if(layers)return {card,emblem:'custom',layers,...extras};
+ if(layers?.length)return {card,emblem:'custom',layers,...extras};
  const emblem=typeof value?.emblem==='string'&&hasOwn(IDR_PRESETS,value.emblem)?value.emblem:IDR_DEFAULT.emblem;
  return {card,emblem,...extras};
 }
@@ -3337,17 +3396,69 @@ function idrCommit(look){
  }
  return wrote;
 }
-function idrEmblemArt(layers){
- return '<svg class="idr-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false">'+layers.map(([shape,color,x,y,size,angle,opacity])=>
-  '<path fill="'+IDR_COLORS[color][1]+'" fill-rule="evenodd" d="'+IDR_SHAPES[shape][1]+'" transform="translate('+x+' '+y+') rotate('+angle+') scale('+(size/100)+') translate(-50 -50)" opacity="'+opacity/100+'"/>'
- ).join('')+'</svg>';
+let idrMaskSerial=0;
+function idrEmblemArt(layers,editing=false){
+ let art='',defs='';
+ const prefix=layers.some(layer=>layer[0]===-2)?'idr-cut-'+(++idrMaskSerial)+'-':'';
+ layers.forEach(([shape,color,x,y,size,angle,opacity,width,points],i)=>{
+  const transform='translate('+x+' '+y+') rotate('+angle+') scale('+(size/100)+') translate(-50 -50)';
+  const tag=' transform="'+transform+'" opacity="'+opacity/100+'"'+(editing?' data-ink-layer="'+i+'"':'');
+  if(shape>=0){
+   art+='<path fill="'+idrColor(color)+'" fill-rule="evenodd" d="'+IDR_SHAPES[shape][1]+'"'+tag+'/>';
+   return;
+  }
+  const xy=points.match(/../g).map(coord=>parseInt(coord,36)/10);
+  let path='M'+xy[0]+' '+xy[1];
+  for(let j=2;j<xy.length-2;j+=2)path+=' Q'+xy[j]+' '+xy[j+1]+' '+(xy[j]+xy[j+2])/2+' '+(xy[j+1]+xy[j+3])/2;
+  path+=' L'+(xy.at(-2)+(xy.length===2?.001:0))+' '+xy.at(-1);
+  const stroke='<path fill="none" stroke="'+(shape===-2?'black':idrColor(color))+'" stroke-width="'+width+
+   '" stroke-linejoin="round" stroke-linecap="round" d="'+path+'"'+tag+'/>';
+  if(shape===-1)art+=stroke;
+  else if(art){
+   const id=prefix+i;
+   defs+='<mask id="'+id+'" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/>'+stroke+'</mask>';
+   art='<g mask="url(#'+id+')">'+art+'</g>';
+  }
+ });
+ return '<svg class="idr-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false">'+(defs?'<defs>'+defs+'</defs>':'')+art+'</svg>';
 }
+const IDR_SIGNATURE_ART={
+ field:{scene:'M0 42 35 33 66 37 93 24 124 30 160 12 185 24 219 14 259 21 285 9 320 17V60H0Z',
+  detail:'M0 48 43 41 70 45 97 31 126 38 164 21 188 34 214 24 259 31 289 17 320 25M0 54 46 49 76 53 102 39 126 46 164 29 189 42 216 32 263 39 290 25 320 32M168 60 182 53 214 54 247 46 280 56 320 47'},
+ breach:{scene:'M75 60 143 0H238L171 60ZM213 60 283 0H320V60Z',
+  detail:'M110 60 175 0M123 60 188 0M133 60 198 0M175 60 243 0M227 60 294 0M251 60 319 0M48 15H105M34 22H100M19 30H89',motion:'breach'},
+ iron:{scene:'M0 8H320V13H0ZM0 47H320V52H0ZM188 0H204V60H188ZM318 0H320V60H318Z',
+  detail:'M6 12H192V49H6ZM12 18H185V43H12ZM207 15H315V45H207ZM22 30H171M25 25V35M161 25V35',motion:'foil'},
+ sight:{scene:'M0 27H320V33H0ZM249 0H271V60H249Z',
+  detail:'M10 30H320M260 0V60M214 30a46 46 0 0 1 92 0M223 30a37 37 0 0 0 74 0M48 18V42M78 23V37M108 23V37M138 18V42M168 23V37M198 23V37',motion:'scan'},
+ zero:{scene:'M0 0H92L176 60H81ZM98 0H198L211 60H176ZM258 0H320V60H299Z',
+  detail:'M3 6 48 30 24 47 72 60M73 0 68 22 105 37 121 60M105 37 151 24 168 0M151 24 182 60M288 0 266 17 284 39 276 60M284 39 320 26'},
+ summit:{scene:'M0 48 45 32 78 40 129 13 161 36 208 22 235 28 271 9 320 41V60H0Z',
+  detail:'M0 54 47 43 82 50 127 23 164 45 210 33 234 41 272 20 316 50M13 60 49 51 85 57 130 36 161 54 209 43 246 53 273 35 308 56'},
+ dominion:{scene:'M97 60 149 0H165L114 60ZM129 60 181 0H188L136 60ZM182 60 232 0H320V60Z',
+  detail:'M10 16H88L103 30 88 44H10M16 20H72L81 30 72 40H16M198 55H319M198 6H319',motion:'foil'},
+ ribbons:{scene:'M32 0H76V38L54 53 32 38ZM82 0H111V43L96 55 82 43ZM118 0H151V38L135 50 118 38ZM159 0H187V45L173 56 159 45Z',
+  detail:'M39 0V36L54 46 69 36V0M90 0V40L96 46 104 40V0M125 0V35L135 42 144 35V0M165 0V42L173 48 181 42V0'},
+ laurels:{scene:'M128 60C199 4 206 5 260 4 307 5 316 28 320 60ZM0 60V0H51L27 60Z',
+  detail:'M153 58C164 26 199 1 225 5M173 41l-4-14m9 9 13-3m-7-4 1-12m11 7 12-2m-5-3 4-10M269 0v5m27 6-5 6m22 7-7 3m14 14-7 1'},
+ signal:{scene:'M0 60V27L56 41 110 22 148 38 204 25 232 44 276 31 320 52V60Z',
+  detail:'M200 42Q266-14 320 42M219 40Q267-3 314 42M238 35Q268 11 297 36M6 8H32M18 3V14',motion:'signal'},
+ afterglow:{scene:'M0 24H320V41H0ZM0 46H320V50H0ZM0 54H320V57H0Z',
+  detail:'M10 60 204 33H320M58 60 218 33M114 60 231 33M165 60 246 33M219 60 259 33M269 60 274 33M319 60 289 33',motion:'drift'}
+};
 function idrCardArt(card){
- return '<svg class="idr-card-art" viewBox="0 0 320 60" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">'+
-  '<path d="M124 60 165 0H188L147 60ZM160 60 201 0H282L241 60ZM274 60 315 0H320V60Z" fill="currentColor" opacity=".12"/>'+
-  '<path d="M142 60 183 0M146 60 187 0M274 60 315 0M278 60 319 0M8 8H52M8 52H34" fill="none" stroke="currentColor" opacity=".44"/>'+
-  (card.composition?'<g fill="currentColor" fill-rule="evenodd" opacity=".77">'+card.composition+'</g>':
-  '<path d="'+card.art+'" fill="currentColor" fill-rule="evenodd" opacity=".77"/>')+'</svg>';
+ const art=card.sceneArt||IDR_SIGNATURE_ART[card.theme];
+ return '<svg class="idr-card-art"'+(art.motion?' data-motion="'+art.motion+'"':'')+
+  ' viewBox="0 0 320 60" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">'+
+  '<path fill="currentColor" opacity=".17" d="'+art.scene+'"/>'+
+  '<path fill="none" stroke="currentColor" stroke-width=".8" opacity=".52" d="'+art.detail+'"/>'+
+  '<g class="idr-card-subject" fill="currentColor" fill-rule="evenodd">'+
+  (art.subject?'<path d="'+art.subject+'"/>':'<path d="'+card.art+'"/>')+'</g>'+
+  (art.motion?'<g class="idr-card-motion" aria-hidden="true">'+(
+   art.motion==='signal'?'<circle cx="267" cy="29" r="15" fill="none" stroke="currentColor"/><circle cx="267" cy="29" r="21" fill="none" stroke="currentColor"/>':
+   art.motion==='drift'?'<path d="M172 13h18m-67 11h30m126-12h42m-146 25h38m55 5h34m-196 9h46" fill="none" stroke="currentColor"/>':
+   art.motion==='scan'?'<path d="M0 0V60M-7 0V60M-17 0V60" fill="none" stroke="currentColor"/>':
+   '<path d="M-60 60 2 0H19L-43 60ZM-39 60 23 0H27L-34 60Z" fill="currentColor"/>')+'</g>':'')+'</svg>';
 }
 function idrEliminationArt(look){
  const card=IDR_CARDS[look.card];
@@ -3383,7 +3494,7 @@ function idrEmblemUnlocked(id){return !passRewardTier('emblem',id)||passOwns('em
 function idrRenderEmblems(){
  const equipped=idrLocal().emblem;
  const presets=Object.entries(IDR_PRESETS).filter(([id])=>idrEmblemUnlocked(id));
- if(idrSaved.layers)presets.push(['custom',{name:'Custom emblem',layers:idrSaved.layers}]);
+ if(idrSaved.layers?.length)presets.push(['custom',{name:'Custom emblem',layers:idrSaved.layers}]);
  return '<div class="idr-list-head"><h3>Emblems</h3><button class="idr-button" data-idr-action="creator">'+(idrSaved.layers?'Edit custom emblem':'Create custom emblem')+'</button></div>'+
   '<div class="idr-emblem-grid">'+presets.map(([id,emblem])=>{
    const selected=id===equipped;
@@ -3394,28 +3505,89 @@ function idrRenderEmblems(){
 function idrOptions(entries, selected){
  return entries.map(([name],i)=>'<option value="'+i+'"'+(selected===i?' selected':'')+'>'+name+'</option>').join('');
 }
+const idrEditor={tool:'brush',color:'#f2f3e8',width:5,opacity:100,shape:2,past:[],future:[],gesture:null};
+const idrLayerName=layer=>layer[0]===-1?'Brush stroke':layer[0]===-2?'Eraser stroke':IDR_SHAPES[layer[0]][0];
+const idrSnapshot=()=>({layers:idrDraft.map(layer=>layer.slice()),selected:idrLayer});
+const idrPointCount=()=>idrDraft.reduce((total,layer)=>total+idrPoints(layer),0);
+function idrRemember(snapshot=idrSnapshot()){
+ idrEditor.past.push(snapshot);
+ if(idrEditor.past.length>60)idrEditor.past.shift();
+ idrEditor.future.length=0;
+}
+function idrHistory(action){
+ const undo=action==='undo',from=undo?idrEditor.past:idrEditor.future,to=undo?idrEditor.future:idrEditor.past;
+ if(!from.length)return;
+ to.push(idrSnapshot());
+ const {layers,selected}=from.pop();
+ idrDraft=layers;idrLayer=selected;
+ idrRender();
+}
+const idrTools=[
+ ['select','Move','M8 2v12m-6-6h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6 2 8l2 2m8-4 2 2-2 2'],
+ ['brush','Brush','m5 11 6-8a1.4 1.4 0 0 1 2 2l-7 7m-1-1c-3 0-1 3-3 3 3 1 5-1 4-2z'],
+ ['eraser','Eraser','m3 9 6-6 5 5-6 6H6L3 11a1.4 1.4 0 0 1 0-2zm3-3 5 5m-3 3h6'],
+ ['shape','Stamp','m8 2 6 6-6 6-6-6z']
+];
+function idrIcon(path){
+ return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
 function idrRenderCreator(){
- if(!idrDraft)idrDraft=idrLayers(idrSaved.layers||IDR_PRESETS.aegis.layers);
- const layer=idrDraft[idrLayer],count=idrDraft.length,full=count===IDR_MAX_LAYERS;
- const layerList=idrDraft.map(([shape],i)=>'<button class="idr-button" data-idr-layer="'+i+'" aria-pressed="'+(i===idrLayer)+'">'+(i+1)+' · '+IDR_SHAPES[shape][0]+'</button>').reverse().join('');
- const controls=IDR_RANGES.map(({slot,name,min,max,unit})=>'<label>'+name+' <output for="idr-'+slot+'">'+layer[slot]+unit+'</output>'+
-  '<input id="idr-'+slot+'" type="range" data-idr-value="'+slot+'" min="'+min+'" max="'+max+'" value="'+layer[slot]+'"></label>').join('');
- return '<div class="idr-editor"><div class="idr-editor-preview"><h3>Emblem preview</h3><div id="idr-draft-art" class="idr-draft-art" role="img" aria-label="Custom emblem preview">'+idrEmblemArt(idrDraft)+'</div>'+
-  '<div class="idr-editor-actions"><button class="idr-button" data-idr-action="use-preset">Load preset</button><select aria-label="Preset to load" id="idr-template">'+
-  Object.entries(IDR_PRESETS).filter(([id])=>idrEmblemUnlocked(id)).map(([id,preset])=>'<option value="'+id+'">'+preset.name+'</option>').join('')+'</select></div>'+
-  '<button class="idr-button idr-save" data-idr-action="save">Save and equip</button></div>'+
-  '<div class="idr-editor-tools"><div class="idr-list-head"><h3>Layers <small>'+count+' / '+IDR_MAX_LAYERS+'</small></h3><button class="idr-button" data-idr-action="add"'+(full?' disabled':'')+'>Add layer</button></div>'+
-  '<div class="idr-layer-list" role="group" aria-label="Layers, front to back">'+layerList+'</div>'+
-  '<div class="idr-editor-actions"><button class="idr-button" data-idr-action="forward"'+(idrLayer===count-1?' disabled':'')+'>Move forward</button>'+
-  '<button class="idr-button" data-idr-action="backward"'+(idrLayer===0?' disabled':'')+'>Move backward</button>'+
-  '<button class="idr-button" data-idr-action="duplicate"'+(full?' disabled':'')+'>Duplicate</button>'+
-  '<button class="idr-button" data-idr-action="delete"'+(count===1?' disabled':'')+'>Delete layer</button></div>'+
-  '<div class="idr-layer-fields"><label>Shape<select data-idr-value="0">'+idrOptions(IDR_SHAPES,layer[0])+'</select></label>'+
-  '<label>Color <span id="idr-swatch" style="background:'+IDR_COLORS[layer[1]][1]+'" aria-hidden="true"></span><select data-idr-value="1">'+idrOptions(IDR_COLORS,layer[1])+'</select></label>'+
-  controls+'</div></div></div>';
+ if(!idrDraft){
+  idrDraft=idrLayers(idrSaved.layers)||[];
+  idrLayer=idrDraft.length-1;
+ }
+ const {tool,width,opacity,shape,past,future}=idrEditor;
+ const layer=idrDraft[idrLayer],count=idrDraft.length,full=count>=IDR_MAX_LAYERS;
+ const disabled=condition=>condition?' disabled':'';
+ const action=(id,name,off)=>'<button type="button" class="idr-button" data-idr-action="'+id+'"'+disabled(off)+'>'+name+'</button>';
+ const select=(id,options,value)=>'<select id="'+id+'">'+idrOptions(options,value)+'</select>';
+ const layerList=idrDraft.map((entry,i)=>{
+  const selected=i===idrLayer,mark=entry[0]>=0?'<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="'+IDR_SHAPES[entry[0]][1]+'"/></svg>':
+   idrIcon(idrTools[entry[0]===-1?1:2][2]);
+  return '<button type="button" class="idr-button" data-idr-layer="'+i+'" aria-pressed="'+selected+'"><i style="--layer-color:'+
+   (entry[0]===-2?'#9ba8bb':idrColor(entry[1]))+'">'+mark+'</i><span>'+idrLayerName(entry)+'</span></button>';
+ }).reverse().join('');
+ const controls=layer?IDR_RANGES.map(({slot,name,min,max,unit})=>'<label>'+name+' <output for="idr-'+slot+'">'+layer[slot]+unit+'</output>'+
+  '<input id="idr-'+slot+'" type="range" data-idr-value="'+slot+'" min="'+min+'" max="'+max+'" value="'+layer[slot]+'"></label>').join(''):'';
+ const color=tool==='select'&&layer?idrColor(layer[1]):idrEditor.color;
+ const toolTitle={brush:'Brush',eraser:'Eraser',shape:'Stamp',select:layer?idrLayerName(layer):'Move'}[tool];
+ const instruction={brush:'Drag to draw',eraser:'Erases the layers below',shape:'Click the canvas to stamp',select:'Drag to move artwork'}[tool];
+ return '<div class="idr-editor">'+
+  '<header class="idr-studio-bar"><div class="idr-history" aria-label="Edit history">'+action('undo','Undo',!past.length)+action('redo','Redo',!future.length)+'</div>'+
+  '<div class="idr-editor-actions idr-presets"><select aria-label="Preset to load" id="idr-template"><option value="">Blank canvas</option>'+
+  Object.entries(IDR_PRESETS).filter(([id])=>idrEmblemUnlocked(id)).map(([id,preset])=>'<option value="'+id+'">'+preset.name+'</option>').join('')+'</select>'+
+  action('use-preset','Load preset')+'</div>'+action('save','Save and equip',!count)+'</header>'+
+  '<section class="idr-editor-preview"><div class="idr-drawing-tools" role="group" aria-label="Drawing tools">'+idrTools.map(([id,name,path])=>
+   '<button type="button" class="idr-button" data-idr-tool="'+id+'" aria-pressed="'+(tool===id)+'">'+idrIcon(path)+'<span>'+name+'</span></button>').join('')+'</div>'+
+  '<div class="idr-artboard"><div id="idr-draft-art" class="idr-draft-art" data-tool="'+tool+'" role="img" aria-label="Emblem canvas">'+idrEmblemArt(idrDraft,true)+'</div>'+
+  '<p class="idr-tool-help">'+instruction+'</p></div></section>'+
+  '<aside class="idr-editor-tools"><section class="idr-tool-settings"><h3>'+toolTitle+'</h3>'+
+  (tool==='eraser'||tool==='select'&&(!layer||layer[0]===-2)?'':idrColorControls(color))+
+  (tool==='shape'?'<div class="idr-stamp-options"><label>Shape'+select('idr-stamp',IDR_SHAPES,shape)+'</label>'+action('add','Place at center',full)+'</div>':'')+
+  (tool==='brush'||tool==='eraser'?idrToolRange('width','Width',width,1,35,'px'):'')+
+  (tool!=='select'?idrToolRange('opacity','Opacity',opacity,1,100,'%'):'')+
+  (tool==='select'&&layer?'<div class="idr-layer-fields">'+controls+
+   (layer[0]<0?'<label>Stroke width <output for="idr-stroke-width">'+layer[7]+'px</output><input id="idr-stroke-width" type="range" data-idr-value="7" min="1" max="35" value="'+layer[7]+'"></label>':'')+'</div>':'')+
+  '</section><section class="idr-layer-stack"><header class="idr-layers-header"><h3>Layers</h3><output>'+count+' / '+IDR_MAX_LAYERS+'</output></header>'+
+  '<div class="idr-layer-list" role="group" aria-label="Layers, front to back">'+(layerList||'<p>No layers yet</p>')+'</div>'+
+  '<div class="idr-editor-actions">'+action('forward','Raise',!layer||idrLayer===count-1)+action('backward','Lower',idrLayer<1)+
+  action('duplicate','Duplicate',!layer||full||idrPointCount()+idrPoints(layer)>IDR_MAX_POINTS)+action('delete','Delete',!layer)+'</div>'+
+  '</section></aside></div>';
+}
+function idrToolRange(id,name,value,min,max,unit){
+ return '<label class="idr-tool-range">'+name+' <output>'+value+unit+'</output><input type="range" data-idr-setting="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'"></label>';
+}
+function idrColorControls(color){
+ const channels=['R','G','B'].map((name,i)=>'<label>'+name+'<input type="number" min="0" max="255" aria-label="'+
+  ['Red','Green','Blue'][i]+'" data-idr-rgb="'+i+'" value="'+parseInt(color.slice(1+i*2,3+i*2),16)+'"></label>').join('');
+ return '<div class="idr-color-fields"><input type="color" aria-label="Color picker" id="idr-picker" value="'+color+'">'+
+  '<label>Hex<input id="idr-hex" type="text" spellcheck="false" maxlength="7" value="'+color+'" aria-label="Hex color"></label>'+channels+'</div>'+
+  '<div class="idr-palette" role="group" aria-label="Color swatches">'+IDR_COLORS.map(([name,hex])=>
+   '<button type="button" data-idr-color="'+hex+'" aria-label="'+name+'" title="'+name+'" style="--swatch:'+hex+'"></button>').join('')+'</div>';
 }
 function idrRender(focus){
  const panel=$('#p-identity'), pos=panel.scrollTop;
+ panel.classList.toggle('idr-creating',idrTab==='creator');
  idrPreview();
  $('#locker-category').value=idrTab==='gear'?lockerGroup:idrTab==='creator'?'emblems':idrTab;
  const editor=panel.querySelector('[data-idr-tab="creator"]');
@@ -3425,13 +3597,20 @@ function idrRender(focus){
  if(focus)panel.querySelector(focus+':not(:disabled)')?.focus({preventScroll:true});
  panel.scrollTop=pos;
 }
+function idrPlace(x,y){
+ if(idrDraft.length>=IDR_MAX_LAYERS)return false;
+ idrRemember();
+ idrLayer=idrDraft.push([idrEditor.shape,idrEditor.color,x,y,46,0,idrEditor.opacity])-1;
+ return true;
+}
 function idrEdit(action){
- const count=idrDraft.length;
+ if(action==='undo'||action==='redo'){idrHistory(action);return}
+ if(action==='add'){
+  if(idrPlace(50,50))idrRender();
+  return;
+ }
+ idrRemember();
  switch(action){
-  case 'add':
-   idrDraft.push([2,2,50,50,30,0,100]);
-   idrLayer=count;
-   break;
   case 'duplicate':
    idrDraft.splice(idrLayer+1,0,idrDraft[idrLayer].slice());
    idrLayer++;
@@ -3448,11 +3627,78 @@ function idrEdit(action){
    break;
   }
   case 'use-preset':
-   idrDraft=idrLayers(IDR_PRESETS[$('#idr-template').value].layers);
+   idrDraft=idrLayers(IDR_PRESETS[$('#idr-template').value]?.layers)||[];
    idrLayer=idrDraft.length-1;
    break;
  }
  idrRender('[data-idr-layer="'+idrLayer+'"]');
+}
+function idrCanvasPoint(event,rect,decimals=1){
+ return [event.clientX-rect.left,event.clientY-rect.top].map((offset,i)=>
+  Math.round(cl(offset/(i?rect.height:rect.width)*100,0,100)*decimals)/decimals);
+}
+const idrEncodePoint=point=>point.map(value=>Math.round(value*10).toString(36).padStart(2,'0')).join('');
+function idrDrawPreview(){const canvas=$('#idr-draft-art');if(canvas)canvas.innerHTML=idrEmblemArt(idrDraft,true)}
+function idrDrawStart(event){
+ const canvas=event.target.closest('#idr-draft-art');
+ if(!canvas||event.button!==0||idrEditor.gesture)return;
+ const rect=canvas.getBoundingClientRect(),point=idrCanvasPoint(event,rect,10),tool=idrEditor.tool;
+ if(tool==='shape'){
+  if(idrPlace(...point.map(Math.round)))idrRender();
+  else $('#idr-status').textContent='Layer limit reached. Delete a layer to place another stamp.';
+  return;
+ }
+ const before=idrSnapshot();
+ let pointLimit=0;
+ if(tool==='select'){
+  const hit=event.target.closest('[data-ink-layer]');
+  if(!hit)return;
+  idrLayer=Number(hit.dataset.inkLayer);
+ }else{
+  pointLimit=Math.min(IDR_STROKE_POINTS,IDR_MAX_POINTS-idrPointCount());
+  if(idrDraft.length>=IDR_MAX_LAYERS||!pointLimit){
+   $('#idr-status').textContent='Drawing limit reached. Delete a layer to make room.';
+   return;
+  }
+  idrLayer=idrDraft.push([tool==='eraser'?-2:-1,idrEditor.color,50,50,100,0,idrEditor.opacity,idrEditor.width,idrEncodePoint(point)])-1;
+ }
+ event.preventDefault();
+ canvas.setPointerCapture(event.pointerId);
+ idrEditor.gesture={id:event.pointerId,rect,before,point,pointLimit,origin:idrDraft[idrLayer].slice(2,4),changed:tool!=='select'};
+ idrDrawPreview();
+}
+function idrDrawMove(event){
+ const drag=idrEditor.gesture;
+ if(!drag||drag.id!==event.pointerId)return;
+ const layer=idrDraft[idrLayer];
+ if(idrEditor.tool==='select'){
+  const point=idrCanvasPoint(event,drag.rect);
+  layer[2]=cl(Math.round(drag.origin[0]+point[0]-drag.point[0]),0,100);
+  layer[3]=cl(Math.round(drag.origin[1]+point[1]-drag.point[1]),0,100);
+  drag.changed=layer[2]!==drag.origin[0]||layer[3]!==drag.origin[1];
+ }else{
+  const events=event.getCoalescedEvents?.();
+  for(const sample of events?.length?events:[event]){
+   const point=idrCanvasPoint(sample,drag.rect,10);
+   if(Math.hypot(point[0]-drag.point[0],point[1]-drag.point[1])<.45)continue;
+   if(idrPoints(layer)>=drag.pointLimit){
+    if(drag.pointLimit<4){if(drag.pointLimit>1)layer[8]=layer[8].slice(0,-4)+idrEncodePoint(point);continue}
+    layer[8]=layer[8].match(/.{4}/g).filter((_,i,all)=>i%2===0||i===all.length-1).join('');
+   }
+   layer[8]+=idrEncodePoint(point);
+   drag.point=point;
+  }
+ }
+ idrDrawPreview();
+}
+function idrDrawEnd(event){
+ const drag=idrEditor.gesture;
+ if(!drag||drag.id!==event.pointerId)return;
+ if(event.type==='pointerup')idrDrawMove(event);
+ idrEditor.gesture=null;
+ if(event.type==='pointercancel'){idrDraft=drag.before.layers;idrLayer=drag.before.selected}
+ else if(drag.changed)idrRemember(drag.before);
+ idrRender();
 }
 {
  const panel=$('#p-identity'),status=$('#idr-status');
@@ -3470,6 +3716,8 @@ function idrEdit(action){
    idrRender('[data-locker-view="'+type+'"][data-gear-id="'+id+'"]');return;
   }
   if(button.dataset.gear){passEquip(button.dataset.gear,button.dataset.gearId);return}
+  if(button.dataset.idrTool){idrEditor.tool=button.dataset.idrTool;idrRender('[data-idr-tool="'+idrEditor.tool+'"]');return}
+  if(button.dataset.idrColor){applyColor(button.dataset.idrColor);return}
   if(tab){idrTab=idrTab===tab?'emblems':tab;idrRender();return}
   if(card&&idrCardProgress(card).unlocked){
    equip({...idrSaved,card},IDR_CARDS[card].name+' equipped.');
@@ -3478,7 +3726,7 @@ function idrEdit(action){
    equip({...idrSaved,emblem},(emblem==='custom'?'Custom emblem':IDR_PRESETS[emblem].name)+' equipped.');
    idrRender('[data-idr-emblem="'+emblem+'"]');
   }else if(layer!==undefined){
-   idrLayer=Number(layer);
+   idrLayer=Number(layer);idrEditor.tool='select';
    idrRender('[data-idr-layer="'+layer+'"]');
   }else if(action==='pass'){
    const nav=$('#nav [data-p=pass]');nav.click();nav.focus();
@@ -3498,19 +3746,60 @@ function idrEdit(action){
   if(idrTab==='gear')lockerGroup=key;
   status.textContent='';idrRender();
  });
- const update=event=>{
-  const input=event.target, field=input.dataset.idrValue;
-  if(field===undefined)return;
-  const slot=Number(field),value=Number(input.value);
-  idrDraft[idrLayer][slot]=value;
-  $('#idr-draft-art').innerHTML=idrEmblemArt(idrDraft);
-  if(slot===0)panel.querySelector('[data-idr-layer="'+idrLayer+'"]').textContent=(idrLayer+1)+' · '+IDR_SHAPES[value][0];
-  if(slot===1)$('#idr-swatch').style.background=IDR_COLORS[value][1];
-  if(slot>=2)input.previousElementSibling.value=value+IDR_RANGES[slot-2].unit;
-  status.textContent='';
- };
- panel.addEventListener('input',e=>{if(e.target.type==='range')update(e)});
- panel.addEventListener('change',e=>{if(e.target.tagName==='SELECT')update(e)});
+ function applyColor(color,live=false){
+  if(!idrRGB(color))return;
+  color=color.toLowerCase();
+  if(idrEditor.tool==='select'&&idrDraft[idrLayer]){
+   if(!live)idrRemember();
+   idrDraft[idrLayer][1]=color;
+   idrDrawPreview();
+   const swatch=panel.querySelector('[data-idr-layer="'+idrLayer+'"] i');
+   swatch?.style.setProperty('--layer-color',color);
+   panel.querySelector('[data-idr-action="undo"]').disabled=false;
+   panel.querySelector('[data-idr-action="redo"]').disabled=true;
+  }else idrEditor.color=color;
+  $('#idr-picker').value=$('#idr-hex').value=color;
+  panel.querySelectorAll('[data-idr-rgb]').forEach((input,i)=>input.value=parseInt(color.slice(1+i*2,3+i*2),16));
+ }
+ let editStart=null;
+ const idrField=e=>e.target.dataset.idrValue!==undefined||e.target.id==='idr-picker';
+ panel.addEventListener('input',e=>{
+  const input=e.target,slot=input.dataset.idrValue,setting=input.dataset.idrSetting;
+  if(input.id==='idr-picker'){
+   if(idrEditor.tool==='select'&&!editStart){editStart=idrSnapshot();idrRemember(editStart)}
+   applyColor(input.value,true);
+  }else if(slot!==undefined){
+   if(!editStart){editStart=idrSnapshot();idrRemember(editStart)}
+   idrDraft[idrLayer][slot]=Number(input.value);
+   input.previousElementSibling.value=input.value+(IDR_RANGES[slot-2]?.unit||'px');
+   idrDrawPreview();
+   panel.querySelector('[data-idr-action="undo"]').disabled=false;
+   panel.querySelector('[data-idr-action="redo"]').disabled=true;
+  }else if(setting){
+   idrEditor[setting]=Number(input.value);
+   input.previousElementSibling.value=input.value+(setting==='width'?'px':'%');
+  }
+ });
+ panel.addEventListener('change',e=>{
+  const input=e.target;
+  if(idrField(e))editStart=null;
+  if(input.id==='idr-stamp')idrEditor.shape=Number(input.value);
+  if(input.id==='idr-hex'){
+   const color='#'+input.value.trim().replace(/^#/,'');
+   if(idrRGB(color))applyColor(color);
+   else {input.value=$('#idr-picker').value;status.textContent='Enter a six-digit RGB hex color.'}
+  }
+  if(input.dataset.idrRgb!==undefined){
+   applyColor('#'+[...panel.querySelectorAll('[data-idr-rgb]')].map(field=>cl(Math.round(Number(field.value)||0),0,255).toString(16).padStart(2,'0')).join(''));
+  }
+ });
+ panel.addEventListener('pointerdown',idrDrawStart);
+ panel.addEventListener('pointermove',idrDrawMove);
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])panel.addEventListener(event,idrDrawEnd);
+ panel.addEventListener('keydown',e=>{
+  if(idrTab!=='creator'||!(e.ctrlKey||e.metaKey)||e.target.matches('input,select')||e.key.toLowerCase()!=='z')return;
+  e.preventDefault();idrHistory(e.shiftKey?'redo':'undo');
+ });
 }
 
 /* Season 1. Currency, the purchase and the one-time tier grants are saved together. */
@@ -3593,38 +3882,110 @@ const PASS_FINISHES={
  dusk:{name:'Dusk Engine',type:'blueprint',weapon:'PD',colors:['#615467','#302c4c','#f2b3ca'],parts:['Long Barrel','Compensator'],pattern:8}
 };
 Object.assign(IDR_CARDS,{
- signal:{name:'Signal Fire',ink:'#f79465',shade:'#64434c',art:'M197 59 213 53 229 39 245 41 265 16 276 33 290 31 313 59Z M256 8 267 1 279 6 268 13Z'},
- afterglow:{name:'Afterglow',ink:'#e9a4ea',shade:'#633859',art:'M203 58 215 52H315L325 58ZM216 47H321L310 43H227ZM231 39H304L295 35H240ZM246 30H290L284 26H253ZM257 20H279L268 9Z'}
+ signal:{theme:'signal',name:'Signal Fire',ink:'#f79465',shade:'#64434c',art:'M197 59 213 53 229 39 245 41 265 16 276 33 290 31 313 59Z M256 8 267 1 279 6 268 13Z'},
+ afterglow:{theme:'afterglow',name:'Afterglow',ink:'#e9a4ea',shade:'#633859',art:'M203 58 215 52H315L325 58ZM216 47H321L310 43H227ZM231 39H304L295 35H240ZM246 30H290L284 26H253ZM257 20H279L268 9Z'}
 });
 Object.assign(IDR_PRESETS,{
  compass:{name:'Wayfinder',layers:[[4,7,50,50,96,0,100],[10,6,50,50,82,0,100],[2,2,50,50,36,15,100]]},
  vector:{name:'Split Vector',layers:[[2,9,39,50,70,0,100],[2,3,61,50,70,0,100],[6,0,50,50,64,14,100]]}
 });
+// Each chapter has its own landscape. Its six banners carry individually drawn subjects.
+const PASS_CARD_SCENES=[
+ ['field',[
+  'M210 12H299V48H210ZM218 18V42H291V18ZM225 22H263V24H225ZM225 29H282V31H225ZM225 36H252V38H225Z',
+  'M224 12 309 30 224 49 238 32 264 30 238 27ZM202 23H228V26H202ZM198 33H218V36H198Z',
+  'M205 16 247 8 298 17V45L252 53 205 44ZM211 21V40L252 47 292 41V21L247 14ZM242 21V37H259V21Z',
+  'M193 53 227 21 242 33 260 10 314 53H292L261 24 244 43 228 32 208 53ZM278 15H281V26H278Z',
+  'M240 55H293V51H272L268 25H263L260 51H240ZM243 22H287V34H243ZM247 8H283V19H247Z',
+  'M209 49H307V35H296V18H218V35H209ZM224 24H290V34H224ZM220 40H294V44H220Z']],
+ ['breach',[
+  'M215 44Q234 54 250 43T287 39L307 43V52Q289 44 276 51T238 55L215 51ZM240 30 262 11 279 28 257 38Z',
+  'M217 21H302L287 32H269V42H285V48H230V42H248V32H233Z',
+  'M207 17H319V24H207ZM219 29H306V33H219ZM235 37H289V42H235ZM252 47H277V51H252Z',
+  'M223 10H288V49H223ZM232 16V43H279V16ZM241 22H271V36H241ZM301 12H307V48H301Z',
+  'M219 42V20L260 8 300 20V42L260 54ZM225 25V37L260 48 294 37V25L260 14Z',
+  'M208 52V9H306V52ZM216 15V46H298V15ZM224 24H290V42H224ZM232 29V37H282V29Z']],
+ ['sight',[
+  'M213 10 202 30H206L218 10ZM235 10 219 39H224L240 10ZM253 10 230 54H235L259 10ZM274 10 251 54H256L280 10ZM295 10 272 54H277L301 10ZM316 10 293 54H298L322 10Z',
+  'M253 11H273V17H279L286 49H240L247 17H253ZM254 24H272V29H254ZM253 35H273V39H253Z',
+  'M212 13H288V19H228L244 27H291V34H247L265 43H311V49H263L230 34H208V27H228Z',
+  'M210 52V14H307V52H298V21H219V52ZM227 28H290V34H227ZM227 39H290V46H227Z',
+  'M219 23H251L263 10 277 24H310V34H279L262 49 249 34H219ZM255 30 263 38 271 29 263 21Z',
+  'M212 35Q212 16 240 17 255 3 271 17 294 16 301 34 296 42 279 42H234Q212 42 212 35ZM230 47H237L233 54H226ZM253 47H260L256 54H249ZM275 47H282L278 54H271Z']],
+ ['laurels',[
+  'M206 50Q242 5 294 11 282 45 237 48L218 54ZM226 43Q250 30 284 16 260 19 226 43Z',
+  'M203 18Q256-5 315 19 272 31 267 49H252Q248 29 203 18ZM215 23 243 27 231 41ZM306 23 279 27 291 41Z',
+  'M223 12H303V49H223ZM230 19V42H296V19ZM262 21Q241 28 258 38L264 42Q284 28 262 21Z',
+  'M218 45Q218 13 251 12 250 35 218 45ZM247 53Q249 13 298 9 289 43 247 53ZM261 45 288 18 263 36Z',
+  'M218 52H308V25L263 7 218 25ZM226 46V29L263 15 300 29V46ZM256 18H270V46H256Z',
+  'M252 8H274V17H285V27H295V49H229V27H239V17H252ZM248 23H277V35H248ZM239 40H285V44H239Z']],
+ ['breach',[
+  'M207 16H313V22H271L253 33 276 45H313V51H273L242 36H207V30H243L256 22H207Z',
+  'M209 11H304V16H209ZM209 26H304V31H209ZM209 42H304V47H209ZM223 9H228V50H223ZM257 9H262V50H257ZM291 9H296V50H291Z',
+  'M230 10H294V49H230ZM236 15V43H288V15ZM245 24H255V36H245ZM265 20H279V39H265ZM269 24V29H275V24Z',
+  'M200 22H290L309 35V46H200ZM209 27V34H230V27ZM236 27V34H257V27ZM263 27V34H286V27ZM217 50H289V54H217Z',
+  'M211 51 247 14H305V25H251L225 51ZM253 31H262V51H253ZM293 31H302V51H293Z',
+  'M220 12H299V49H220ZM230 19V41H289V19ZM236 25H283V35H236ZM211 52H308V56H211Z']],
+ ['summit',[
+  'M208 53 252 10 271 36 285 21 314 53ZM233 36 254 22 262 38 254 34 245 40Z',
+  'M219 53 262 6 307 53H290L264 22 246 45 259 40 251 53Z',
+  'M206 52 229 31 241 37 261 17 285 29 310 13V23L283 39 261 26 243 47 230 42 220 52Z',
+  'M207 13H275L268 17H207ZM239 26H313L306 30H239ZM207 40H280L273 44H207ZM262 48H318L311 52H262Z',
+  'M220 49H303V53H220ZM229 46 259 12 292 46ZM249 44 262 23 274 44Z',
+  'M205 20H264V25H205ZM229 30H321V35H229ZM202 41H288V46H202ZM265 11H318V16H265Z']],
+ ['afterglow',[
+  'M226 16H305V45H226ZM235 22V39H296V22ZM243 26H245V35H243ZM252 26H254V35H252ZM261 26H263V35H261ZM270 26H272V35H270ZM279 26H281V35H279Z',
+  'M228 53V8H287V53H278V16H237V53ZM244 19H273V53H244ZM262 32V38H266V32Z',
+  'M208 30H243L254 19 266 41 278 25H312V30H281L265 50 253 28 245 35H208Z',
+  'M274 12A20 20 0 1 0 289 43 23 23 0 0 1 274 12ZM223 15H229V17H223ZM299 22H305V24H299Z',
+  'M211 49H309V53H211ZM233 45V26H246V45ZM254 45V12H271V45ZM281 45V32H297V45Z',
+  'M222 51V37A38 38 0 0 1 298 37V51ZM230 40H290V36A30 30 0 0 0 230 36Z']],
+ ['sight',[
+  'M202 12Q250 2 301 17L316 15V20Q277 28 248 19T202 18ZM204 43Q250 33 298 47L317 45V51Q278 59 247 50T204 49Z',
+  'M214 27H221V35H214ZM229 19H236V43H229ZM244 11H251V51H244ZM259 16H266V46H259ZM274 24H281V38H274ZM289 20H296V42H289Z',
+  'M228 50H287V54H228ZM245 46 253 22H265L274 46ZM251 14H267V18H251ZM256 6H262V11H256Z',
+  'M206 29Q222 9 240 15T277 26Q291 30 312 14 293 44 268 38T239 25Q221 18 206 29ZM213 45Q228 32 241 37T278 54H264Q235 41 213 45Z',
+  'M219 16H303V52H219ZM228 22V45H294V22ZM243 26H280V41H243ZM249 31V36H274V31Z',
+  'M208 28Q241 8 270 18T312 30Q286 27 266 32T208 28ZM219 45Q272 39 308 50H219Z']],
+ ['signal',[
+  'M205 32H236L248 15 261 46 272 25H285V30H275L261 54 247 25 239 37H205ZM294 25H314V30H294Z',
+  'M214 27H221V35H214ZM226 22H233V39H226ZM243 12H250V51H243ZM265 12H272V51H265ZM282 20H289V43H282ZM306 29H313V34H306Z',
+  'M213 13H306V49H213ZM220 20V42H299V20ZM225 25H238V28H225ZM246 25H258V28H246ZM278 34H295V37H278Z',
+  'M239 52 257 13H266L283 52H275L272 45H250L247 52ZM254 38H269L261 22Z',
+  'M211 35Q236 8 260 35T306 35V44Q283 57 259 43T211 43ZM211 26Q236 4 259 21T306 22V28Q283 43 259 29T211 32Z',
+  'M212 19H307V26H212ZM225 31H295V36H225ZM244 42H276V48H244Z']],
+ ['dominion',[
+  'M209 44H310V49H209ZM216 40Q264 5 303 40H293Q258 17 227 40Z',
+  'M227 42A33 33 0 0 1 293 42ZM258 4H263V10H258ZM227 13 232 18 228 21 223 16ZM293 15 297 18 292 23 288 20Z',
+  'M247 9 275 17 286 34 270 48 245 51 232 35ZM255 19 244 34 250 43 268 40 276 32 269 24Z',
+  'M258 4 277 54 262 45 247 54ZM229 20H249L246 25H229ZM274 20H298V25H276Z',
+  'M216 42 241 17 255 26 275 8 304 42ZM228 39H293L275 23 260 39 246 31Z',
+  'M209 52H306V48H278V11H271V48H241V27H233V48H209ZM280 16H303V26H280Z']]
+];
 function passChapterArt(chapter,slot){
- const symbol=IDR_SHAPES[(chapter*3+slot*5)%IDR_SHAPES.length][1],echo=IDR_SHAPES[(chapter*7+slot+3)%IDR_SHAPES.length][1];
- const x=211+slot*6,y=7-slot*2;
- return '<g transform="translate('+x+' '+y+') scale(.5)"><path d="'+symbol+'"/>'+
-  '<path transform="translate(64 21) scale(.65)" opacity=".42" d="'+echo+'"/></g>'+
-  '<path d="M166 '+(49-slot*3)+'H213L237 33M232 55H312" fill="none" stroke="currentColor" opacity=".62"/>';
+ const [theme,subjects]=PASS_CARD_SCENES[chapter],art=IDR_SIGNATURE_ART[theme];
+ const index=[0,1,2,3,7,9].indexOf(slot);
+ const motion=slot===0||slot===9?['scan','breach','drift','signal','breach','drift','drift','scan','signal','foil'][chapter]:'';
+ return {scene:art.scene,detail:art.detail,subject:subjects[index],motion};
 }
 function passAddReward(chapter,slot,free=false){
  const [,ink,shade,...names]=PASS_CHAPTERS[chapter];
  const name=free?names[(slot+3)%names.length]+' Patch':names[slot],id='s1-'+(free?'free-':'')+(chapter*10+slot+1);
  if(free){
-  const symbol=(chapter*4+slot)%IDR_SHAPES.length,tone=(chapter+slot*2)%IDR_COLORS.length;
+  const symbol=(chapter*4+slot)%IDR_CLASSIC_SHAPES,tone=(chapter+slot*2)%IDR_COLORS.length;
   IDR_PRESETS[id]={name,layers:[[3,tone,50,50,94,0,100],[4,1,50,50,72,chapter*13,100],[symbol,(tone+5)%IDR_COLORS.length,50,49,57,slot*7-45,100]]};
   return ['emblem',id];
  }
  if(slot<4||slot===7||slot===9){
-  IDR_CARDS[id]={name,ink:'#'+ink,shade:'#'+shade,composition:passChapterArt(chapter,slot)};
+  IDR_CARDS[id]={name,ink:'#'+ink,shade:'#'+shade,sceneArt:passChapterArt(chapter,slot)};
   return ['card',id];
  }
  if(slot!==8){
   const tone=(chapter*3+slot)%IDR_COLORS.length,accent=(tone+4)%IDR_COLORS.length;
   IDR_PRESETS[id]={name,layers:[
-   [(chapter+slot)%IDR_SHAPES.length,tone,50,50,96,(chapter%5-2)*14,100],
-   [(chapter*2+slot+5)%IDR_SHAPES.length,1,50,50,74,(slot%3-1)*22,100],
-   [(chapter*3+slot+2)%IDR_SHAPES.length,accent,50+(slot%3-1)*12,50-(chapter%3-1)*8,49,chapter*11-44,100]
+   [(chapter+slot)%IDR_CLASSIC_SHAPES,tone,50,50,96,(chapter%5-2)*14,100],
+   [(chapter*2+slot+5)%IDR_CLASSIC_SHAPES,1,50,50,74,(slot%3-1)*22,100],
+   [(chapter*3+slot+2)%IDR_CLASSIC_SHAPES,accent,50+(slot%3-1)*12,50-(chapter%3-1)*8,49,chapter*11-44,100]
   ]};
   return ['emblem',id];
  }
@@ -3986,8 +4347,8 @@ class SplitPeer extends SplitEvents{
 }
 function bootSplitSeat(){
  $('#split-start').closest('.split-entry').hidden=true;
- $('#host').disabled=$('#join').disabled=true;
- $('#leave').hidden=true;
+ $('#private-party').hidden=true;
+ $('#startnet').hidden=true;
  const appMode=sdSplit.app==='zm'?'zm':'mp';
  setApp(appMode);
  const name=$('#nm');
@@ -4004,8 +4365,7 @@ function bootSplitSeat(){
   },150);
   addEventListener('pagehide',()=>clearInterval(wait),{once:true});
  }else{
-  $('#jc').value=sdSplit.room.slice(0,5).toUpperCase();
-  joinMatch();
+  joinMatch(sdSplit.room.slice(0,5).toUpperCase());
  }
 }
 addEventListener('sd-ready',()=>{
@@ -4371,7 +4731,7 @@ function lobbyStageRender(){
  chRoll();
  const players=lobbySeats(),daily=chActive().d,done=daily.filter(([id])=>CHST.done['d:'+id]).length;
  lobbyStudioKey=players.map(p=>operatorId(p.look.operator)).join('|');
- const privateLobby=!!net&&!partyActive,code=$('#code').textContent.trim(),peerCount=Object.keys(names).length;
+ const privateLobby=!!net&&!partyActive,peerCount=Object.keys(names).length;
  const selectedMode=privateLobby&&isHost?$('#pmode').value:sel.rm?'Random mode':sel.mode;
  const selectedMap=privateLobby&&isHost?$('#pm').value:sel.rp?'Random map':sel.map;
  const title=selectedMode==='Private'?'Players-only FFA':selectedMode==='?'?'Random mode':modeLabels[selectedMode]||selectedMode;
@@ -4391,7 +4751,7 @@ function lobbyStageRender(){
     <span class="mp-command-arrow" aria-hidden="true">↗</span>
    </button>
    <button class="mp-private-command" data-lobby="play"><strong>Match setup</strong><span>${esc(title)} · ${esc(arena)}</span><span aria-hidden="true">›</span></button>
-   <button class="mp-private-command" data-lobby="priv"><strong>Private match</strong><span>Room code / Split screen</span><span aria-hidden="true">›</span></button>
+   <button class="mp-private-command" data-lobby="priv"><strong>Private match</strong><span>${partyActive?'Choose mode, map and bots':'Play with friends or split screen'}</span><span aria-hidden="true">›</span></button>
   </div>
   <div class="mp-front-roster">${players.map((p,i)=>idrPlate(idrRead(p.look),p.nm,i===0?'You':'In party')).join('')}</div>
  </div>
@@ -4405,7 +4765,6 @@ function lobbyStageRender(){
    ${waiting?`<p>Waiting for the ${partyActive?'leader':'host'}.</p>`:''}
    <div class="deploy-actions"><button class="big action-arrow" data-initial-focus data-lobby="deploy"${waiting||privateLobby&&peerCount<2?' disabled':''}>${action}</button>
    <button class="big alt" data-lobby="${privateLobby?'priv':'play'}">${privateLobby?'Lobby settings':'Match setup'}</button></div>
-   ${privateLobby&&isHost&&code?`<p class="deploy-record">Match code · ${esc(code)}</p>`:''}
   </div>
   <div class="lobby-roster">${players.map((p,i)=>idrPlate(idrRead(p.look),p.nm,i===0?'You':'In party')).join('')}</div>
  </div>
@@ -4432,13 +4791,28 @@ $('#nm').addEventListener('input',lobbyStageRender);
 const partyDialog=$('#game-party');
 let partyLine='';
 function partyLeader(){return isHost?myId:hostPid}
+function privatePartyReady(){
+ return !!(partyActive&&isHost&&net?.open&&conns.some(c=>c.vf&&c.open&&!c.blocked&&hasOwn(names,c.peer)));
+}
+function privateSetupStatus(){
+ const guest=partyActive&&net&&!isHost,ready=privatePartyReady();
+ $('#private-fields').disabled=!!guest;
+ $('#startnet').disabled=!ready;
+ $('#private-connect').hidden=partyActive;
+ $('#private-manage-party').hidden=!partyActive;
+ $('#party-private-match').hidden=!ready;
+ $('#private-status').textContent=guest?'The party leader chooses the settings and starts the match.':
+  ready?'Choose your settings, then start the match.':partyActive?'Share your party code to invite a friend.':'Start or join a party to play online.';
+}
 function partyStatus(line){
  if(typeof line==='string')partyLine=line;
  const count=Object.keys(names).length;
  const linked=!!(partyActive&&net?.open&&(isHost||conns.some(c=>c.vf&&c.open)));
  const host=isHost===1;
- const status=linked?(partyLine||(host?'Pick a mode and deploy when your party is ready.':'Waiting for the leader to deploy.')):(partyLine||'Create a party or join with a friend’s code.');
+ const status=linked?(partyLine||(host?'Pick a mode and deploy when your party is ready.':'Waiting for the leader to deploy.')):(partyLine||'Start a party or enter a friend’s party code.');
  $('#party-status').textContent=status;
+ privateSetupStatus();
+ $('#party-create').disabled=partyActive;
  $('#party-connected').hidden=!(partyActive&&net);
  $('#party-join-form').hidden=!!(partyActive&&net);
  $('#party-code').textContent=partyCode;
@@ -4466,10 +4840,22 @@ for(const button of $$('.party-open')){
 }
 $('#party-close').onclick=()=>partyDialog.close();
 partyDialog.addEventListener('close',()=>{if(oskT&&partyDialog.contains(oskT))closeOSK()});
-$('#party-create').onclick=()=>hostMatch(null,true);
+function startGameParty(){
+ if(!partyActive&&!window.SD_MOD_SESSION&&!window.SD_SPLIT)hostMatch(null,true);
+}
+$('#party-create').onclick=startGameParty;
+$('#private-start-party').onclick=()=>{openGameParty();startGameParty()};
+$('#private-join-party').onclick=()=>{openGameParty();$('#party-join-code').focus()};
+$('#private-manage-party').onclick=openGameParty;
+$('#party-private-match').onclick=()=>{
+ if(!privatePartyReady())return;
+ partyDialog.close();
+ if($('#menu').style.display!=='block')setApp(app);
+ openMenuPanel('priv');
+};
 $('#party-join-form').onsubmit=event=>{
  event.preventDefault();
- joinMatch($('#party-join-code').value,true);
+ if(!partyActive)joinMatch($('#party-join-code').value,true);
 };
 $('#party-leave').onclick=()=>{netClose();partyStatus('You left the party.')};
 $('#party-copy').onclick=async()=>{

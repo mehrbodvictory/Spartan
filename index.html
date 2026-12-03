@@ -41,7 +41,7 @@ PROJECT RULES (kept here so every future session starts from them)
    <button data-p="record" class="zm" data-secondary>Combat record</button>
    <button data-p="play" class="mp" data-secondary>Match setup</button>
    <button data-p="priv" class="mp" data-secondary>Private match</button>
-   <button data-p="priv" class="zm" data-secondary>Co-op lobby</button>
+   <button data-p="priv" class="zm" data-secondary>Private co-op</button>
   </nav>
   <div class="menu-utility">
    <button class="mods-open btn alt" type="button">Mods</button>
@@ -95,14 +95,23 @@ PROJECT RULES (kept here so every future session starts from them)
    </div>
   </section>
   <section id="p-priv" class="pn">
-   <header class="panel-head"><div><button class="text-button back-link" data-panel="deployment">Back to Play</button><h2>Private match</h2><p class="sub">Create a lobby or join with a friend’s code.</p></div></header>
-   <div class="party-setup"><div class="card2"><h3>Host a match</h3><div class="party-fields">
-    <label id="pmodeL">Game mode<select id="pmode"></select></label><label id="pmL">Map<select id="pm"></select></label><label id="z-lobby-guide" hidden>Quest guidance<select><option value="normal">Normal</option><option value="directed">Directed</option></select></label><label id="pbL">Bots <b id="pbv">6</b><input id="pbots" type="range" min="0" max="12" step="1" value="6"></label></div>
-    <button id="host" class="big">Create lobby</button>
-    <div id="hostbox" style="display:none"><div class="party-code"><span>Match code</span><strong id="code"></strong><button class="btn alt sm" data-room-lock hidden type="button"></button></div><button id="startnet" class="big">Start match</button></div></div>
-    <div class="card2"><h3>Join a match</h3><label for="jc">Match code</label><input id="jc" type="text" maxlength="14" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button id="join" class="big alt">Join lobby</button></div></div>
-   <p class="sub">Players in your room can see your display name and equipped cosmetics. The host routes team chat.</p>
-   <div class="party-status"><p id="lb" role="status"></p><ul id="plist"></ul><button id="leave" class="big alt" style="display:none">Leave lobby</button></div>
+   <header class="panel-head"><div><button class="text-button back-link" data-panel="deployment">Back to Play</button><h2>Private match</h2><p id="private-status" class="sub"></p></div></header>
+   <div class="party-setup">
+    <div class="card2">
+     <h3>Match settings</h3>
+     <fieldset id="private-fields" class="party-fields" aria-label="Match settings">
+      <label id="pmodeL">Game mode<select id="pmode"></select></label><label id="pmL">Map<select id="pm"></select></label><label id="z-lobby-guide" hidden>Quest guidance<select><option value="normal">Normal</option><option value="directed">Directed</option></select></label><label id="pbL">Bots <b id="pbv">6</b><input id="pbots" type="range" min="0" max="12" step="1" value="6"></label>
+     </fieldset>
+     <button id="startnet" class="big" type="button" disabled>Start match</button>
+    </div>
+    <div class="card2" id="private-party">
+     <h3>Party</h3>
+     <div class="party-actions" id="private-connect"><button id="private-start-party" class="big" type="button">Start party</button><button id="private-join-party" class="big alt" type="button">Join party</button></div>
+     <button id="private-manage-party" class="big alt" type="button" hidden>Manage party</button>
+     <ul id="plist"></ul>
+     <p id="lb" role="status"></p>
+    </div>
+   </div>
    <div class="split-entry"><div><h3>Local split screen</h3><small id="split-help">Connect two controllers and press a button on each.</small></div><button id="split-start" class="btn alt" disabled>Start split screen</button></div>
   </section>
   <section id="p-load" class="pn" aria-label="Loadout"><div id="ld"></div></section>
@@ -119,6 +128,7 @@ PROJECT RULES (kept here so every future session starts from them)
   <section id="p-identity" class="pn" aria-labelledby="idr-title">
    <header class="panel-head idr-header"><div><h2 id="idr-title">Locker</h2></div><div id="idr-equipped"></div></header>
    <div class="locker-toolbar" aria-label="Locker categories">
+    <h3 class="idr-workspace-title">Emblem editor</h3>
     <label class="locker-category">Collection<select id="locker-category">
      <option value="operators">Operators</option><option value="weapon">Weapon finishes</option><option value="emotes">Emotes</option><option value="charms">Weapon charms</option><option value="titles">Player titles</option><option value="tracers">Tracer finishes</option>
      <option value="cards">Calling cards</option><option value="emblems">Emblems</option>
@@ -222,15 +232,15 @@ PROJECT RULES (kept here so every future session starts from them)
 </dialog>
 <dialog id="game-party" aria-labelledby="party-title">
  <header><h2 id="party-title">Party</h2><button id="party-close" type="button" aria-label="Close party">×</button></header>
- <p id="party-status" role="status">Create a party or join with a friend’s code.</p>
+ <p id="party-status" role="status">Start a party or enter a friend’s party code.</p>
  <div id="party-connected" hidden>
   <div class="party-code"><span>Party code</span><strong id="party-code"></strong><button id="party-copy" type="button">Copy</button></div>
-  <ul id="party-members"></ul><div class="party-actions"><button data-room-lock hidden type="button"></button><button id="party-leave" type="button">Leave party</button></div>
+  <ul id="party-members"></ul><div class="party-actions"><button id="party-private-match" type="button" hidden>Private match</button><button data-room-lock hidden type="button"></button><button id="party-leave" type="button">Leave party</button></div>
  </div>
  <form id="party-join-form">
-  <button id="party-create" type="button">Create party</button>
+  <button id="party-create" type="button">Start party</button>
   <label for="party-join-code">Friend’s party code</label>
-  <div class="party-join-row"><input id="party-join-code" maxlength="6" placeholder="XXXXXX" required autocomplete="off" autocapitalize="characters"><button>Join</button></div>
+  <div class="party-join-row"><input id="party-join-code" maxlength="6" placeholder="XXXXXX" required autocomplete="off" autocapitalize="characters"><button type="submit">Join party</button></div>
  </form>
 </dialog>
 <div id="pause"><div class="card"><h2 id="pt">Paused</h2><p id="match-intel" class="sub"></p><button id="resume" class="big">Resume</button>
@@ -265,7 +275,6 @@ PROJECT RULES (kept here so every future session starts from them)
  <button id="mouse-capture-hint" type="button" hidden>Capture mouse</button>
  <div id="mp-elimination" aria-live="polite" hidden><div class="elimination-card"><strong></strong><div class="elimination-art" aria-hidden="true"></div></div></div>
  <div id="streak-lock" aria-live="polite" hidden><strong></strong></div>
- <div id="mp-reload-progress" hidden aria-hidden="true"><i></i></div>
  <div id="breach-hud" aria-label="Relay Breach score and objective" hidden>
   <b aria-label="Blue round wins"></b><time></time><b aria-label="Red round wins"></b><strong></strong><small></small><div class="breach-charge"><i></i></div>
  </div>
@@ -273,7 +282,7 @@ PROJECT RULES (kept here so every future session starts from them)
  <div id="mp-objective-markers" hidden aria-hidden="true">
   <div class="mp-objective-marker" hidden><b></b><span></span></div><div class="mp-objective-marker" hidden><b></b><span></span></div><div class="mp-objective-marker" hidden><b></b><span></span></div>
  </div>
- <div id="mod-clock" hidden></div><div id="dm"></div><div id="di"></div><canvas id="rd" width="150" height="150"></canvas><div id="kf"></div><div id="ks"></div><div id="kst"></div><div id="ob"></div><div id="cx"></div><div id="hm"></div>
+ <div id="mod-clock" hidden></div><div id="dm"></div><div id="di"></div><div id="match-radar"><canvas id="rd" width="150" height="150" aria-label="Radar"></canvas></div><div id="kf"></div><div id="ks"></div><div id="kst"></div><div id="ob"></div><div id="cx"></div><div id="hm"></div>
 <div id="sound-captions" class="sound-captions" aria-live="polite" aria-label="Sound captions" hidden></div>
 <div id="zmain" hidden><header><strong></strong><small></small></header><div class="zmain-track" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
 <div id="jovian-king-hud" hidden>
@@ -300,8 +309,14 @@ PROJECT RULES (kept here so every future session starts from them)
 </div>
 <div id="zcinema" hidden><div><small></small><strong></strong><span></span></div></div>
 <div id="zh"><div class="zhud-field"><span>Round</span><div id="zr"></div></div><div class="zhud-field"><span>Points</span><div id="zpt"></div></div><div id="zpk"></div><div id="zt"></div></div><div id="zp"></div>
-<div id="bars"><span id="hn">Shield</span><div class="bar"><div id="sh"></div></div><div class="bar"><div id="hp"></div></div></div>
-<div id="hint">WASD move · Shift sprint · Mouse look · LMB fire · RMB aim · V katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><div id="am"></div></div>
+<section id="bars" aria-label="Player vitals">
+ <div class="hud-vital"><header><span id="hn">Shield</span><b id="hud-shield-number"></b></header><div class="bar"><div id="sh"></div></div></div>
+ <div class="hud-vital"><header><span>Health</span><b id="hud-health-number"></b></header><div class="bar"><div id="hp"></div></div></div>
+</section>
+<div id="hint">WASD move · Shift sprint · Mouse look · LMB fire · RMB aim · V katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><section id="match-weapon" aria-label="Current weapon">
+ <div id="am"><div class="hud-ammo-readout"><b></b><span></span></div><strong></strong><small></small></div>
+ <div id="mp-reload-progress" hidden aria-hidden="true"><i></i></div>
+</section></div>
 <template id="stormfront-shell">
  <div id="sf-stage" aria-hidden="true"></div>
  <main id="sf-root">
