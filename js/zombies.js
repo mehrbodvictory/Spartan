@@ -9372,7 +9372,7 @@ function zUse(){if(!zq||P.dead||over||jovianInputBlocked())return;if(zq.cur)zq.c
 function zHudInit(){if(!$('#zpus')){const e=document.createElement('div');e.id='zpus';$('#hud').appendChild(e)}if($('#zdash'))return;const d=document.createElement('div');d.id='zdash';d.innerHTML='<svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18"/></svg><b>DASH</b><em>AIM</em>';$('#hud').appendChild(d)}
 function zHudShow(on){const d=$('#zdash');if(d)d.style.display=on?'block':'none'}
 /* what the ammo line shows besides the gun: your melee weapon and, for the Nitrogen Fists, the dash */
-function zAmmoX(){if(!zq)return'';const m=zq.mel;return ' · '+(m.pn||m.k)+jupiterFieldStatus()}
+function zAmmoX(){if(!zq)return'';const m=zq.mel;return (m.pn||m.k)+jupiterFieldStatus()}
 const timedPowerups=['insta','dbl','fire'],powerupHud={};
 function zPuHud(){
  const el=$('#zpus');if(!el)return;

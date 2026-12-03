@@ -2635,6 +2635,7 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  const damage=String(dmA);if(hudDamage.style.opacity!==damage)hudDamage.style.opacity=damage;
  const crosshair=tg?'t':'';
  if(hudCrosshair.className!==crosshair)hudCrosshair.className=crosshair;
+ updateHudHeading();
  const shield=P.msh>0?cl(P.sh/P.msh*100,0,100):0,health=P.mhp>0?cl(P.hp/P.mhp*100,0,100):0;
  if(shield!==hudShieldValue){hudShieldValue=shield;hudShield.style.width=shield+'%'}
  if(health!==hudHealthValue){hudHealthValue=health;hudHealth.style.width=health+'%'}
@@ -2643,6 +2644,8 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  const shieldHidden=!(P.msh>0);
  if(hudShieldRow.hidden!==shieldHidden)hudShieldRow.hidden=shieldHidden;
  const weapon=cw(),tea=weapon?.k==='TEA';
+ const ammoLevel=weapon&&!P.dead?Math.round(cl(weapon.mag/Math.max(1,weapon.m),0,1)*100):0;
+ if(ammoLevel!==hudAmmoLevel){hudAmmoLevel=ammoLevel;hudCartridges.style.width=ammoLevel+'%'}
  if(P.dead||!weapon){
   hudSet(hudMagazine,'');
   hudSet(hudReserve,'');
@@ -2653,7 +2656,7 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
   hudSet(hudMagazine,tea?Math.round((1-Math.max(0,weapon.mag)/weapon.m)*100)+'%':weapon.mag);
   hudSet(hudReserve,tea?reserve:'/ '+reserve);
   hudSet(hudWeaponName,weapon.pn||(mode!=='Zombies'&&passWeaponData(weapon.k)?.name)||W[weapon.k].n);
-  const melee=mode==='Zombies'&&typeof zAmmoX==='function'?zAmmoX().slice(3):'';
+  const melee=mode==='Zombies'&&typeof zAmmoX==='function'?zAmmoX():'';
   hudSet(hudWeaponStatus,rel>0?(tea?'Venting steam…':'Reloading…'):melee);
  }
  if(hudAmmo.classList.contains('incapacitated')!==Boolean(P.dead))hudAmmo.classList.toggle('incapacitated',!!P.dead);
@@ -2663,10 +2666,27 @@ const hudShield=$('#sh'),hudHealth=$('#hp'),hudAmmo=$('#am');
 const hudShieldNumber=$('#hud-shield-number'),hudHealthNumber=$('#hud-health-number'),hudShieldRow=hudShield.closest('.hud-vital');
 const hudMagazine=hudAmmo.querySelector('.hud-ammo-readout>b'),hudReserve=hudMagazine.nextElementSibling;
 const hudWeaponName=hudAmmo.querySelector('strong'),hudWeaponStatus=hudAmmo.querySelector('small');
+const hudCartridges=$('.hud-cartridge-track i'),hudHeading=$('#match-heading'),hudHeadingTrack=hudHeading.firstElementChild;
+const hudDirections=['N','NE','E','SE','S','SW','W','NW'],hudHeadingPadding=8;
+for(let i=-hudHeadingPadding;i<=24+hudHeadingPadding;i++){
+ const tick=document.createElement('span'),direction=i%3===0;
+ const degrees=(i*15+360)%360;
+ tick.className=direction?'bearing-cardinal':'bearing-degree';
+ tick.textContent=direction?hudDirections[degrees/45]:i%2===0?String(degrees):'';
+ hudHeadingTrack.append(tick);
+}
+let lastBearing;
+function updateHudHeading(){
+ const bearing=(Math.round(-yaw*180/Math.PI)%360+360)%360;
+ if(bearing===lastBearing)return;
+ lastBearing=bearing;
+ hudHeadingTrack.style.transform='translateX('+(-(hudHeadingPadding+.5+bearing/15)*22)+'px)';
+ hudHeading.setAttribute('aria-label','Heading '+bearing+' degrees');
+}
 const objectiveText=$('#ob');
 function hudSet(element,value){const text=String(value);if(element.textContent!==text)element.textContent=text}
 function setObjectiveText(text){hudSet(objectiveText,text)}
-let hudShieldValue,hudHealthValue;
+let hudShieldValue,hudHealthValue,hudAmmoLevel;
 let hudRecoilScale;
 var clk=new THREE.Clock(),onGameRender=null;
 const fpsLimitMin=30,fpsLimitUnlimited=241;
@@ -4532,7 +4552,18 @@ W.LO={n:'Lock-On Rocket Launcher',d:330,r:1.25,m:1,rs:2,sp:0,rc:6,pel:1,au:0,rl:
 W.SN={n:'Sniper Rifle',d:110,r:.9,m:4,sp:.0005,rc:6,pel:1,au:0,rl:3,len:.8,col:0x2a2f4a};
 var ks=0,q=[],uav=0,mxp=0,mn=0,src='';
 function featReset(){ks=0;q=[];uav=0;mxp=0;mUps=[];mCost=need();mn=0;$('#kf').innerHTML=''}
-function feed(t){const e=document.createElement('div');e.textContent=t;$('#kf').prepend(e);while($('#kf').children.length>4)$('#kf').lastChild.remove();setTimeout(()=>e.remove(),4500)}
+function feed(t){
+ const row=document.createElement('div'),separator=t.indexOf(' ▸ ');
+ if(separator>=0){
+  const source=document.createElement('span'),target=document.createElement('span'),mark=document.createElement('i');
+  source.textContent=t.slice(0,separator);target.textContent=t.slice(separator+3);
+  mark.textContent='›';mark.setAttribute('aria-hidden','true');
+  row.className='kill-line';row.append(source,mark,target);
+ }else row.textContent=t;
+ const list=$('#kf');list.prepend(row);
+ while(list.children.length>4)list.lastChild.remove();
+ setTimeout(()=>row.remove(),4500);
+}
 function featKill(b,head){ks++;if(PK('Quick Fix')&&run&&!P.dead){const heal=P.hp<P.mhp||P.sh<P.msh;P.hp=P.mhp;P.sh=P.msh;if(heal){beep(740,.07,'sine',.07);beep(1100,.1,'sine',.06);const f=$('#flash');if(f){f.style.transition='none';f.style.background='rgba(70,255,140,.35)';f.style.opacity=1;requestAnimationFrame(()=>{f.style.transition='opacity .5s';f.style.opacity=0})}msg('QUICK FIX',1)}}wkill(srcK);const x=killXP(head);feed(`You ▸ ${b.hb?b.nm:b.net?names[b.id]:b.nm||'Grunt'}  [${src}]${head?' ★':''}${x?'  +'+x:''}`);
  if(typeof skAward=='function')skAward()}
 var melee;

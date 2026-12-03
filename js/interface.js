@@ -334,10 +334,10 @@ function netClose(){
  partyActive=false;partyCode='';
  clearTimeout(rcTimer);rcTry=0;for(const k in grace){clearTimeout(grace[k]);delete grace[k]}for(const c of conns)try{if(c.open)sendPeerPacket(c,{t:'bye',id:myId})}catch(e){}for(const c of conns)try{c.close()}catch(e){}conns=[];if(net)try{net.destroy()}catch(e){}net=null;netOn=0;syncBackgroundMatch();isHost=0;names=Object.create(null);peerLooks.clear();scores={};document.body.classList.remove('net');lobbyList();if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}}
 /* a match ended: everybody stays connected and returns to the same lobby; only leaving the lobby disconnects */
-function netEnd(){netOn=0;syncBackgroundMatch();setRoomRound(0);scores={};document.body.classList.remove('net');if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}lobbyList();lobby(partyActive?(isHost?'Party ready for another match.':'Waiting for the leader to deploy.'):isHost?'Match over. Everyone is still here. Pick a mode and map, then press Start match.':'Match over. Waiting for the host to start the next one…')}
+function netEnd(){netOn=0;net?.setMatchActive?.(false);syncBackgroundMatch();setRoomRound(0);scores={};document.body.classList.remove('net');if(soloMode!=null){sel.mode=soloMode;soloMode=null;ui()}lobbyList();lobby(partyActive?(isHost?'Party ready for another match.':'Waiting for the leader to deploy.'):isHost?'Match over. Everyone is still here. Pick a mode and map, then press Start match.':'Match over. Waiting for the host to start the next one…')}
 async function roomAddress(code,party,opening){
  if(window.SD_SPLIT)return 'sdrill-'+code;
- await gameRelayReady;
+ await gameSignalReady;
  const auth=await inviteIdentity(party?'party':'match',code);
  if(opening!==roomOpening)return '';
  roomAuth=auth;return auth.id;
@@ -353,7 +353,7 @@ async function hostMatch(localCode,wantsParty=false){
  try{
   const address=await roomAddress(code,partyActive,opening);
   if(opening!==roomOpening)return;
-  peer=net=window.SD_SPLIT?new SplitPeer(address):createDataPeer(address);
+  peer=net=window.SD_SPLIT?new SplitPeer(address):createDataPeer(address,{cloudSignaling:true});
  }catch(error){if(opening===roomOpening){netClose();if(wantsParty)partyStatus(error.message);else lobby(error.message)}return}
  if(partyActive)partyCode=code;
  const signalingTimer=window.SD_SPLIT?0:setTimeout(()=>{
@@ -392,7 +392,7 @@ async function joinMatch(value,wantsParty=false){
  try{
   const address=await roomAddress(code,partyActive,opening);
   if(opening!==roomOpening)return;
-  hostPid=address;peer=net=window.SD_SPLIT?new SplitPeer():createDataPeer();
+  hostPid=address;peer=net=window.SD_SPLIT?new SplitPeer():createDataPeer(undefined,{cloudSignaling:true});
  }catch(error){if(opening===roomOpening){netClose();if(wantsParty)partyStatus(error.message);else lobby(error.message)}return}
  const signalingTimer=setTimeout(()=>{
   if(net===peer&&!peer.open)failInitialJoin(peer,'Could not connect to the matchmaking service. Try joining again.');
@@ -687,7 +687,7 @@ function roomTransportFailure({reason,ice}){
   reason==='closed'?'The connection closed before the room could open.':
   'The connection failed before the room could open.';
  const state=ice?' Last WebRTC state: '+ice+'.':'';
- return message+state+(gameRelayAvailable?'':' This site has no HTTPS fallback.');
+ return message+state+' This party needs a direct WebRTC connection.';
 }
 function reg(cn){
  const owner=net;
@@ -932,7 +932,7 @@ function startNetworkMatch(map,m,asParty=false,custom=false){
  netSend({t:'start',map,mode:m,teams,round:roomRound,zguide:guide});beginNet(map,m,teams,guide);
 }
 let netZGuide='normal';
-function beginNet(map,m,teams,guide=sel.zguide){netZGuide=guide==='directed'?'directed':'normal';if(window.SD_ENGINE_MOD)return;if(soloMode==null)soloMode=sel.mode;sel.map=map;sel.mode=m;mpTeams=teams;myTeam=teams[myId]||'A';netOn=1;scores={};document.body.classList.add('net');startGame();syncBackgroundMatch();for(const id in names)if(id!=myId)addNetBot(id,teams[id]);}
+function beginNet(map,m,teams,guide=sel.zguide){netZGuide=guide==='directed'?'directed':'normal';if(window.SD_ENGINE_MOD)return;if(soloMode==null)soloMode=sel.mode;sel.map=map;sel.mode=m;mpTeams=teams;myTeam=teams[myId]||'A';netOn=1;net?.setMatchActive?.(true);scores={};document.body.classList.add('net');startGame();syncBackgroundMatch();for(const id in names)if(id!=myId)addNetBot(id,teams[id]);}
 function netShot(k,o,d,len,hand=0){netSend({t:'sh',w:k,hand,ppap:mode==='Zombies'?cw()?.pap||0:0,x:+(o.x+d.x*len).toFixed(1),y:+(o.y+d.y*len).toFixed(1),z:+(o.z+d.z*len).toFixed(1)})}
 function mpEnd(t){netSend({t:'end',w:t,ht:myTeam,nk:NUKE_BY||0,bd:board().map(r=>[r.id,r.nm,r.k,r.d,r.tm,r.operator,r.a]),sc:teamMode()?(breachActive()?breach.score:mode=='Capture the Flag'?cs:mode=='Domination'||mode=='Hardpoint'?ds:mode=='Kill Confirmed'?kc:{A:ts.A||0,B:ts.B||0}):null})}
 function netTick(dt){if(!run)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',...(breachActive()?{br:breach.round}:{}),x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
@@ -1247,7 +1247,7 @@ function placeMultiplayerMarker(marker,x,z,icon,status,state){
  marker.hidden=distance<5||mpMarkerPoint.z< -1||mpMarkerPoint.z>=1||Math.abs(mpMarkerPoint.x)>.93||Math.abs(mpMarkerPoint.y)>.83;
  if(marker.hidden)return;
  const label=status+' · '+Math.round(distance)+' m';
- if(marker.children[0].textContent!==icon)marker.children[0].textContent=icon;
+ if(marker.children[0].dataset.icon!==icon)marker.children[0].dataset.icon=icon;
  if(marker.children[1].textContent!==label)marker.children[1].textContent=label;
  if(marker.dataset.state!==state)marker.dataset.state=state;
  const transform='translate3d('+Math.round((.5+.5*mpMarkerPoint.x)*innerWidth)+'px,'+Math.round((.5-.5*mpMarkerPoint.y)*innerHeight)+'px,0)';

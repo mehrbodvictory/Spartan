@@ -537,13 +537,25 @@ const partyInviteLength=6;
 const dataChannelLabel='spartan-data-1';
 const peerWireLimit=128*1024;
 const wireEncoder=new TextEncoder();
-const relayURL=window.SD_ENGINE_MOD?new URL('about:blank'):new URL('sd-relay',document.baseURI);
-let gameRelayAvailable=false;
-const gameRelayReady=window.SD_ENGINE_MOD||window.SD_MOD_SESSION||typeof AbortController!=='function'||typeof fetch!=='function'||relayURL.protocol==='file:'
+function signalEndpoint(){
+ const configured=document.querySelector('meta[name="spartan-signaling"]')?.content.trim();
+ if(configured){
+  try{
+   const endpoint=new URL(configured);
+   if(endpoint.protocol==='https:'&&endpoint.pathname==='/sd-signal'&&
+      !endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash)return endpoint;
+  }catch{}
+ }
+ return new URL('sd-signal',document.baseURI);
+}
+const signalURL=signalEndpoint();
+let gameSignalingAvailable=false;
+const gameSignalReady=window.SD_ENGINE_MOD||window.SD_MOD_SESSION||typeof RTCPeerConnection!=='function'||
+ typeof AbortController!=='function'||typeof fetch!=='function'||signalURL.protocol==='file:'
  ?Promise.resolve():(()=>{
-  const cancel=new AbortController(),timer=setTimeout(()=>cancel.abort(),5000);
-  return fetch(relayURL,{cache:'no-store',redirect:'error',signal:cancel.signal})
-   .then(response=>{gameRelayAvailable=response.status===204&&response.headers.get('X-Spartan-Relay')==='1'})
+  const cancel=new AbortController(),timer=setTimeout(()=>cancel.abort(),3000);
+  return fetch(signalURL,{cache:'no-store',redirect:'error',signal:cancel.signal})
+   .then(reply=>{gameSignalingAvailable=reply.status===204&&reply.headers.get('X-Spartan-Signaling')==='1'})
    .catch(()=>{}).finally(()=>clearTimeout(timer));
  })();
 class RelayEvents{
@@ -554,100 +566,179 @@ class RelayEvents{
  }
  emit(name,value){for(const listener of this.events.get(name)||[])listener(value)}
 }
-class RelayLink extends RelayEvents{
- constructor(owner,peer){super();this.owner=owner;this.peer=peer;this.open=false;this.relayed=true}
- start(binding){if(!this.open){this.binding=binding;this.open=true;this.emit('open')}}
- send(frame){if(this.open)this.owner.queue({type:'data',peer:this.peer,frame})}
- close(notify=true){
-  if(this.owner.links.get(this.peer)!==this)return;
-  this.owner.links.delete(this.peer);this.open=false;
-  if(notify)this.owner.queue({type:'close',peer:this.peer});
-  this.emit('close');
- }
-}
-class GameRelayPeer extends RelayEvents{
+class SignalSession{
  constructor(id){
-  super();this.id=id;this.open=false;this.destroyed=false;this.token='';
-  this.links=new Map();this.outbox=[];this.sending=false;this.timer=0;
-  this.cancel=new AbortController();
-  this.register();
+  this.token='';this.cancel=new AbortController();
+  this.ready=this.request('open',id,true).then(async reply=>{
+   if(!reply.ok)throw Error(reply.status===409?'unavailable-id':'signaling-unavailable');
+   this.token=await reply.json();
+   if(this.cancel.signal.aborted)return this.leave();
+  });
  }
  request(action,body,detached=false){
   const headers={'Content-Type':'application/json'};
   if(this.token)headers['X-Spartan-Session']=this.token;
-  return fetch(relayURL.href+'/'+action,{
-   method:'POST',headers,body:JSON.stringify(body),cache:'no-store',redirect:'error',
-   signal:detached?undefined:this.cancel.signal,keepalive:detached
+  return fetch(signalURL.href+'/'+action,{method:'POST',headers,body:JSON.stringify(body),
+   cache:'no-store',redirect:'error',signal:detached?undefined:this.cancel.signal,keepalive:detached});
+ }
+ leave(){
+  this.cancel.abort();
+  if(this.token){
+   const leaving=this.request('leave',null,true).catch(()=>{});
+   this.token='';
+   return leaving;
+  }
+ }
+}
+function directSignalDescription(type,sdp){
+ return typeof sdp==='string'&&sdp.length<=24576&&sdp.startsWith('v=0')&&
+  /^m=application .+ UDP\/DTLS\/SCTP webrtc-datachannel\r?$/im.test(sdp)&&!/^m=(audio|video) /im.test(sdp)
+  ?{type,sdp}:null;
+}
+function gatherSignalCandidates(pc){
+ if(pc.iceGatheringState==='complete')return Promise.resolve();
+ return new Promise(resolve=>{
+  const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()};
+  const check=()=>{if(pc.iceGatheringState==='complete')done()};
+  const timer=setTimeout(done,4500);
+  pc.addEventListener('icegatheringstatechange',check);
+ });
+}
+class DirectSignalLink extends RelayEvents{
+ constructor(owner,peer){
+  super();this.owner=owner;this.peer=peer;this.open=false;this.closed=false;
+  const pc=this.peerConnection=new RTCPeerConnection(directPeerConfig().config);
+  pc.addEventListener('connectionstatechange',()=>{if(pc.connectionState==='failed')this.close()});
+  pc.addEventListener('datachannel',event=>{
+   if(this.channel||event.channel.label!==dataChannelLabel){event.channel.close();return}
+   this.useChannel(event.channel);
   });
+  this.timeout=setTimeout(()=>this.close(),24000);
  }
- async register(){
+ useChannel(channel){
+  this.channel=channel;
+  channel.addEventListener('open',()=>{
+   if(this.closed)return;
+   clearTimeout(this.timeout);this.open=true;this.emit('open');
+  });
+  channel.addEventListener('message',event=>{if(this.open)this.emit('data',event.data)});
+  channel.addEventListener('close',()=>this.close());
+  channel.addEventListener('error',()=>this.close());
+ }
+ async negotiate(offer,session){
   try{
-   const reply=await this.request('open',this.id,true);
-   if(!reply.ok){this.fail(reply.status===409?'unavailable-id':'relay-unavailable');return}
-   this.token=await reply.json();
-   if(this.destroyed){this.request('leave',null,true).catch(()=>{});return}
-   this.open=true;this.emit('open',this.id);this.poll();
-  }catch{this.fail('relay-unavailable')}
+   const pc=this.peerConnection;
+   if(offer)await pc.setRemoteDescription(offer);
+   else this.useChannel(pc.createDataChannel(dataChannelLabel,{ordered:true}));
+   await pc.setLocalDescription(await (offer?pc.createAnswer():pc.createOffer()));
+   await gatherSignalCandidates(pc);
+   if(this.closed||session.cancel.signal.aborted)return;
+   const reply=await session.request('signal',{type:pc.localDescription.type,peer:this.peer,sdp:pc.localDescription.sdp});
+   if(reply.status===404)this.owner.emit('error',{type:'peer-unavailable',peer:this.peer});
+   if(!reply.ok)this.close();
+  }catch{this.close()}
  }
- async poll(){
+ async answer(description){
+  try{await this.peerConnection.setRemoteDescription(description)}catch{this.close()}
+ }
+ send(frame){
+  if(this.open&&typeof frame==='string')try{this.channel.send(frame)}catch{this.close()}
+ }
+ close(){
+  if(this.closed)return;
+  this.closed=true;this.open=false;clearTimeout(this.timeout);
+  if(this.owner.links.get(this.peer)===this)this.owner.links.delete(this.peer);
+  this.channel?.close();this.peerConnection.close();this.emit('close');
+ }
+}
+class CloudSignalPeer extends RelayEvents{
+ constructor(id,listener){
+  super();this.id=id;this.listener=listener;this.links=new Map();this.open=false;
+  this.destroyed=false;this.matchActive=false;this.session=null;this.departing=Promise.resolve();
+  if(listener)this.listen();
+  else queueMicrotask(()=>{if(!this.destroyed){this.open=true;this.emit('open',this.id)}});
+ }
+ async listen(){
+  await this.departing;
+  if(this.session||this.destroyed||this.matchActive)return;
+  const session=this.session=new SignalSession(this.id);
   try{
-   while(this.open){
-    const response=await this.request('poll',null);
-    if(!response.ok)throw Error();
-    for(const event of await response.json())if(this.open)this.receive(event);
-   }
-  }catch{this.fail('relay-disconnected')}
+   await session.ready;
+   if(this.session!==session)return;
+   this.open=true;this.emit('open',this.id);
+   await this.poll(session);
+  }catch(error){
+   if(this.session!==session)return;
+   this.open=false;this.emit('error',{type:error.message});
+  }finally{this.release(session)}
  }
- receive({type,peer,frame,binding}){
-  let link=this.links.get(peer);
-  if(type==='connect'&&!link){
-   link=new RelayLink(this,peer);this.links.set(peer,link);
-   this.emit('connection',link);
-   if(this.links.get(peer)===link)link.start(binding);
-  }else if(type==='open'&&link)link.start(binding);
-  else if(type==='close')link?.close(false);
-  else if(type==='missing')this.emit('error',{type:'peer-unavailable',peer});
-  else if(type==='data'&&link?.open)link.emit('data',frame);
- }
- connect(id){
-  if(this.links.has(id))return this.links.get(id);
-  const link=new RelayLink(this,id);this.links.set(id,link);
-  this.queue({type:'connect',peer:id});return link;
- }
- queue(event){
-  if(!this.open)return;
-  this.outbox.push(event);
-  if(this.outbox.length>512){this.fail('relay-overloaded');return}
-  if(!this.sending&&!this.timer)this.timer=setTimeout(()=>this.flush(),16);
- }
- async flush(){
-  this.timer=0;this.sending=true;
-  try{
-   while(this.open&&this.outbox.length){
-    const batch=[];let bytes=0;
-    while(this.outbox.length&&batch.length<100){
-     const size=wireEncoder.encode(JSON.stringify(this.outbox[0])).length+1;
-     if(batch.length&&bytes+size>600*1024)break;
-     bytes+=size;batch.push(this.outbox.shift());
+ async poll(session){
+  while(!session.cancel.signal.aborted){
+   const reply=await session.request('poll',null);
+   if(!reply.ok)throw Error('signaling-unavailable');
+   for(const event of await reply.json()){
+    if(session.cancel.signal.aborted)return;
+    const description=directSignalDescription(event.type,event.sdp);
+    if(!description)continue;
+    if(this.listener&&event.type==='offer'){
+     const prior=this.links.get(event.peer);
+     if(prior?.open)continue;
+     prior?.close();
+     const link=this.createLink(event.peer);
+     this.emit('connection',link);
+     if(!link.closed)link.negotiate(description,session);
+    }else if(!this.listener&&event.type==='answer'){
+     const link=this.links.get(event.peer);
+     if(link)await link.answer(description);
+     return;
     }
-    const response=await this.request('send',batch);
-    if(!response.ok)throw Error();
    }
-  }catch{this.fail('relay-disconnected')}
-  finally{this.sending=false}
+  }
  }
- fail(type){
-  if(this.destroyed)return;
-  this.emit('error',{type});
-  this.destroy();
+ createLink(peer){
+  const link=new DirectSignalLink(this,peer);
+  this.links.set(peer,link);
+  return link;
  }
- reconnect(){}
+ connect(peer){
+  if(this.matchActive||this.destroyed)throw Error('Signaling is unavailable during matches.');
+  this.release(this.session);
+  const link=this.createLink(peer);
+  this.startOffer(link);
+  return link;
+ }
+ async startOffer(link){
+  await this.departing;
+  if(link.closed||this.destroyed||this.matchActive)return;
+  const session=this.session=new SignalSession(this.id);
+  link.on('close',()=>this.release(session));
+  try{
+   await session.ready;
+   if(link.closed||this.session!==session)return;
+   await link.negotiate(null,session);
+   if(!link.closed)await this.poll(session);
+  }catch{link.close()}
+  finally{this.release(session)}
+ }
+ release(session){
+  if(!session||this.session!==session)return;
+  this.session=null;
+  const leaving=session.leave();
+  this.departing=Promise.allSettled([this.departing,session.ready,leaving]);
+ }
+ setMatchActive(active){
+  this.matchActive=active;
+  if(active){
+   this.release(this.session);
+   this.open=false;
+   for(const link of this.links.values())if(!link.open)link.close();
+  }else if(this.listener)this.listen();
+  else this.open=true;
+ }
+ reconnect(){if(this.listener)this.listen()}
  destroy(){
-  if(this.destroyed)return;
-  this.destroyed=true;this.open=false;clearTimeout(this.timer);this.cancel.abort();
-  if(this.token)this.request('leave',null,true).catch(()=>{});
-  for(const link of this.links.values())link.close(false);
-  this.outbox.length=0;
+  this.destroyed=true;this.open=false;this.release(this.session);
+  for(const link of this.links.values())link.close();
  }
 }
 function directPeerConfig(){
@@ -681,7 +772,7 @@ class RoutedRoomPeer extends RelayEvents{
   this.destroyed=false;this.started=false;this.errors=new Map();this.pending=null;this.lastRoute=null;
   for(const route of this.routes){
    route.on('open',()=>{
-    console.info('[net] Ready: '+(route===relay?'HTTPS relay':'WebRTC signaling'));
+    console.info('[net] Ready: '+(route===relay?'Cloudflare signaling':'PeerJS signaling'));
     this.errors.delete(route);
     if(!this.started&&!this.destroyed){this.started=true;this.emit('open',id)}
    });
@@ -691,7 +782,7 @@ class RoutedRoomPeer extends RelayEvents{
    });
    route.on('error',error=>{
     if(this.destroyed)return;
-    console.info('[net] '+(route===relay?'HTTPS relay':'WebRTC')+': '+error.type);
+    console.info('[net] '+(route===relay?'Cloudflare signaling':'PeerJS')+': '+error.type);
     if(this.pending?.route===route&&error.type==='peer-unavailable'){
      this.pending.unavailable();return;
     }
@@ -702,7 +793,8 @@ class RoutedRoomPeer extends RelayEvents{
   }
  }
  get open(){return !this.destroyed&&this.routes.some(route=>route.open)}
- connect(id,options){return new RoutedRoomLink(this,id,options?.preferRelay===true)}
+ connect(id,options){return new RoutedRoomLink(this,id,options?.preferSignal===true)}
+ setMatchActive(active){this.routes[1].setMatchActive(active)}
  reconnect(){
   for(const route of this.routes)if(route.disconnected&&!route.destroyed)try{route.reconnect()}catch{}
  }
@@ -714,21 +806,19 @@ class RoutedRoomPeer extends RelayEvents{
 }
 
 class RoutedRoomLink extends RelayEvents{
- constructor(owner,peer,preferRelay){
+ constructor(owner,peer,preferSignal){
   super();this.owner=owner;this.peer=peer;this.link=null;this.route=null;
   this.closed=false;this.timer=0;this.open=false;this.tried=new Set();this.missing=0;
-  this.preferRelay=preferRelay;
+  this.preferSignal=preferSignal;
   this.preferredUntil=Date.now()+1000;
   owner.pending=this;queueMicrotask(()=>this.next());
  }
  get peerConnection(){return this.link?.peerConnection}
- get relayed(){return this.link?.relayed}
- get binding(){return this.link?.binding}
  send(frame){if(this.open)this.link.send(frame)}
  next(){
   if(this.closed||this.owner.destroyed)return;
   const {routes,lastRoute}=this.owner;
-  const preferred=this.preferRelay||lastRoute===routes[0]?[routes[1],routes[0]]:routes;
+  const preferred=this.preferSignal||lastRoute===routes[1]?[routes[1],routes[0]]:routes;
   const remaining=preferred.filter(route=>!this.tried.has(route));
   const route=remaining.find(route=>route.open);
   const first=remaining[0];
@@ -746,7 +836,7 @@ class RoutedRoomLink extends RelayEvents{
    this.close();return;
   }
   this.waitUntil=0;this.route=route;this.tried.add(route);
-  console.info('[net] Trying '+(route===routes[1]?'HTTPS relay':'WebRTC'));
+  console.info('[net] Trying '+(route===routes[1]?'Cloudflare signaling':'PeerJS'));
   let link;
   try{link=connectDataPeer(route,this.peer)}catch{}
   if(this.closed)return;
@@ -754,7 +844,7 @@ class RoutedRoomLink extends RelayEvents{
   this.link=link;
   this.emit('transport');
   const retry=()=>{if(this.link===link&&!this.open)this.retry()};
-  this.timer=setTimeout(retry,route===routes[0]?12000:8000);
+  this.timer=setTimeout(retry,route===routes[0]?12000:24000);
   link.on('open',()=>{
    if(this.closed||this.link!==link)return;
    clearTimeout(this.timer);this.open=true;this.owner.pending=null;this.owner.lastRoute=route;this.emit('open');
@@ -769,7 +859,9 @@ class RoutedRoomLink extends RelayEvents{
  }
  retry(){
   clearTimeout(this.timer);
-  const prior=this.link;this.link=null;this.route=null;prior?.close();this.next();
+  const prior=this.link,ice=prior?.peerConnection?.iceConnectionState;
+  if(ice&&ice!=='closed')this.iceState=ice;
+  this.link=null;this.route=null;prior?.close();this.next();
  }
  close(notify=true){
   if(this.closed)return;
@@ -780,18 +872,19 @@ class RoutedRoomLink extends RelayEvents{
   this.emit('close');
  }
 }
-function createDataPeer(id){
+function createDataPeer(id,{cloudSignaling=false}={}){
  const address=id||'sd-client-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
  const Client=window.Peer;
  const hasDirect=typeof Client?.prototype._handleMessage==='function';
- if(!hasDirect&&!gameRelayAvailable)throw Error('Secure multiplayer transport is unavailable.');
+ const hasSignal=cloudSignaling&&gameSignalingAvailable;
+ if(!hasDirect&&!hasSignal)throw Error('Secure multiplayer signaling is unavailable.');
  const direct=hasDirect?createDirectPeer(Client,address):null;
- if(!gameRelayAvailable)return direct;
- const relay=new GameRelayPeer(address);
- return direct?new RoutedRoomPeer(address,direct,relay):relay;
+ if(!hasSignal)return direct;
+ const signal=new CloudSignalPeer(address,!!id);
+ return direct?new RoutedRoomPeer(address,direct,signal):signal;
 }
-function connectDataPeer(peer,id,preferRelay=false){
- return peer.connect(id,{reliable:true,serialization:'raw',label:dataChannelLabel,preferRelay});
+function connectDataPeer(peer,id,preferSignal=false){
+ return peer.connect(id,{reliable:true,serialization:'raw',label:dataChannelLabel,preferSignal});
 }
 // An ICE negotiation can stall without emitting an error or a close event.
 // Try a fresh data channel while retaining the same signaling ID and invite.
@@ -800,10 +893,10 @@ function connectRoomPeer(peer,id,attach,retrying,failed,{extendDirect=false}={})
  let attempt=0;
  function start(){
   if(peer.destroyed)return;
-  const preferRelay=attempt>0;
+  const preferSignal=attempt>0;
   attempt++;
   let link;
-  try{link=connectDataPeer(peer,id,preferRelay)}catch{}
+  try{link=connectDataPeer(peer,id,preferSignal)}catch{}
   let settled=false,timer;
   function incomplete(reason){
    if(settled||link?.open)return;
@@ -823,7 +916,7 @@ function connectRoomPeer(peer,id,attach,retrying,failed,{extendDirect=false}={})
   }
   if(!link){incomplete('setup');return}
   link.transportPending=true;
-  const routed=peer instanceof RoutedRoomPeer;
+  const routed=peer instanceof RoutedRoomPeer||peer instanceof CloudSignalPeer;
   timer=setTimeout(()=>{
    const pc=link.peerConnection,ice=pc?.iceConnectionState;
    const negotiating=ice==='checking'||ice==='connected'||ice==='completed'||
@@ -831,7 +924,7 @@ function connectRoomPeer(peer,id,attach,retrying,failed,{extendDirect=false}={})
    if(extendDirect&&!routed&&negotiating){
     timer=setTimeout(()=>incomplete('timeout'),directRoomJoinExtendedTimeout-directRoomJoinTimeout);
    }else incomplete('timeout');
-  },routed?26000:directRoomJoinTimeout);
+  },routed?39000:directRoomJoinTimeout);
   link.on('open',()=>{settled=true;link.transportPending=false;clearTimeout(timer)});
   // Install these before the lobby attaches its close handler so an early
   // ICE failure can try another transport without tearing down the party.
@@ -864,7 +957,6 @@ function onlineName(value,fallback='Player'){
  return typeof value==='string'&&value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,20)||fallback;
 }
 function privateChannelBinding(link){
- if(link.relayed)return link.binding?'Spartan Drill same-origin relay v1\n'+link.binding:'';
  const connection=link.peerConnection;
  const fingerprint=description=>description?.sdp?.match(/^a=fingerprint:sha-256 ((?:[0-9a-f]{2}:){31}[0-9a-f]{2})\r?$/im)?.[1].toLowerCase();
  const local=fingerprint(connection?.localDescription),remote=fingerprint(connection?.remoteDescription);

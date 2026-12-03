@@ -1323,8 +1323,7 @@ var StormwatchSquad=(()=>{
   function leave(){attempt++;reset();status('Deploy solo or open a squad.')}
   function fail(line){reset();status(line)}
   async function peersAvailable(){
-   await gameRelayReady;
-   if(window.Peer||gameRelayAvailable)return true;
+   if(window.Peer)return true;
    status('The matchmaking service library could not load. Solo deployment is available.');return false;
   }
   function arm(p,fn,timeout=12500){clearTimeout(timer);timer=setTimeout(()=>{if(peer===p)fn()},timeout)}
@@ -10407,7 +10406,7 @@ class SquadRoom {
    const code=host?makeInviteCode(12):readInviteCode(entered,12);
    if(!code)throw Error('Enter the 12-character invite code.');
    const identity=await inviteIdentity('stormfront',code);
-   await gameRelayReady;if(serial!==this.opening)return;
+   if(serial!==this.opening)return;
    this.identity=identity;this.code=code;this.host=host;this.members=2;
    const peer=createDataPeer(host?identity.id:undefined);this.peer=peer;
    this.timeout=setTimeout(()=>{if(serial===this.opening&&!this.connected)this.close('Could not connect to the squad. Verify the code or try again.')},34000);

@@ -19,6 +19,8 @@ PROJECT RULES (kept here so every future session starts from them)
 <html lang="en"><head><meta charset="utf-8"><title>Spartan Drill</title>
 <!-- Update the CSP hash if this page’s inline loader changes. -->
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-DF8AW57Q0bHPdIVFE79Y4J7zc1mw8f1wKO3ycwP7EsI=' https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js; connect-src 'self' blob: https://0.peerjs.com wss://0.peerjs.com https://cdn.jsdelivr.net; script-src-attr 'none'; worker-src blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<!-- Set the Cloudflare /sd-signal URL and add its HTTPS origin to connect-src when publishing on GitHub Pages. -->
+<meta name="spartan-signaling" content="">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Rajdhani:wght@500;600&family=Teko:wght@500;700&display=swap" rel="stylesheet">
@@ -282,7 +284,7 @@ PROJECT RULES (kept here so every future session starts from them)
  <div id="mp-objective-markers" hidden aria-hidden="true">
   <div class="mp-objective-marker" hidden><b></b><span></span></div><div class="mp-objective-marker" hidden><b></b><span></span></div><div class="mp-objective-marker" hidden><b></b><span></span></div>
  </div>
- <div id="mod-clock" hidden></div><div id="dm"></div><div id="di"></div><div id="match-radar"><canvas id="rd" width="150" height="150" aria-label="Radar"></canvas></div><div id="kf"></div><div id="ks"></div><div id="kst"></div><div id="ob"></div><div id="cx"></div><div id="hm"></div>
+ <div id="mod-clock" hidden></div><div id="dm"></div><div id="di"></div><div id="match-radar"><canvas id="rd" width="150" height="150" aria-label="Radar"></canvas></div><div id="match-heading" aria-label="Compass"><div></div><i aria-hidden="true"></i></div><div id="kf"></div><div id="ks"></div><div id="ob"></div><div id="cx"></div><div id="hm"></div>
 <div id="sound-captions" class="sound-captions" aria-live="polite" aria-label="Sound captions" hidden></div>
 <div id="zmain" hidden><header><strong></strong><small></small></header><div class="zmain-track" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
 <div id="jovian-king-hud" hidden>
@@ -314,7 +316,9 @@ PROJECT RULES (kept here so every future session starts from them)
  <div class="hud-vital"><header><span>Health</span><b id="hud-health-number"></b></header><div class="bar"><div id="hp"></div></div></div>
 </section>
 <div id="hint">WASD move · Shift sprint · Mouse look · LMB fire · RMB aim · V katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><section id="match-weapon" aria-label="Current weapon">
+ <div id="kst"></div>
  <div id="am"><div class="hud-ammo-readout"><b></b><span></span></div><strong></strong><small></small></div>
+ <div class="hud-cartridge-track" aria-hidden="true"><i></i></div>
  <div id="mp-reload-progress" hidden aria-hidden="true"><i></i></div>
 </section></div>
 <template id="stormfront-shell">
