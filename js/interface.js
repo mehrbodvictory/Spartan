@@ -385,10 +385,12 @@ async function joinMatch(value,wantsParty=false){
   myId=id;names[id]=myName;
   if(window.SD_SPLIT){reg(connectDataPeer(peer,hostPid));return}
   connectRoomPeer(peer,hostPid,reg,link=>{
-   clearTimeout(link.verifyTimer);pendingRoomLinks.delete(link);
-   lobby('Retrying the connection…');
+   if(link){clearTimeout(link.verifyTimer);pendingRoomLinks.delete(link)}
+   if(net===peer&&opening===roomOpening)lobby('Trying another connection to the host…');
   },
-   ()=>failInitialJoin(peer,'The connection timed out before invite verification started.'));
+   ()=>failInitialJoin(peer,gameRelayAvailable?
+    'Could not reach the host over a direct or relayed connection. Ask the leader to reopen the room.':
+    'Could not open a direct connection. This copy of the game has no HTTPS relay.'));
  });
  peer.on('error',error=>{
   if(net!==peer)return;
@@ -665,7 +667,7 @@ function reg(cn){
  const owner=net;
  cn.last=performance.now();cn.vf=0;cn.auth=roomAuth;
  pendingRoomLinks.add(cn);
- cn.verifyTimer=setTimeout(()=>{
+ const timedOut=()=>{
   pendingRoomLinks.delete(cn);
   if(net===owner&&!cn.vf){
    if(!isHost){
@@ -675,8 +677,16 @@ function reg(cn){
    }
    cn.close();
   }
- },window.SD_SPLIT?12000:25000);
- cn.on('open',()=>{if(net===owner)bhStart(cn);else cn.close()});
+ };
+ const verifyLimit=window.SD_SPLIT?12000:25000;
+ if(!cn.transportPending)cn.verifyTimer=setTimeout(timedOut,verifyLimit);
+ cn.on('open',()=>{
+  clearTimeout(cn.verifyTimer);
+  if(net!==owner){cn.close();return}
+  cn.verifyTimer=setTimeout(timedOut,verifyLimit);
+  if(!isHost)lobby('Connected to the host. Verifying the invite…');
+  bhStart(cn);
+ });
  /* Report why a link died instead of the generic "check the code" message. */
  const watchIce=()=>{
   const pc=cn.peerConnection;if(!pc||cn.iceWatched===pc)return;cn.iceWatched=pc;
@@ -706,7 +716,7 @@ function reg(cn){
   else cn.close();
  });
  cn.on('error',()=>{
-  if(net===owner&&!isHost&&!cn.vf){
+  if(net===owner&&!isHost&&!cn.vf&&!cn.replacing){
    lobby(roomJoinFailure(cn));
   }
  });

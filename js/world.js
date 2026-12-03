@@ -114,10 +114,10 @@ var PlayerAudio=(()=>{
    3  Environment: the sky of each map is baked into a prefiltered reflection / ambient map (PMREM), so metal and glass reflect the real sky.
    4  Sky:         an animated cloud and star dome rides on top of the painted sky.
    5  Models:      LX.bevel() swaps the shared unit cube of small parts for a rounded box of the same world size, so edges catch the light.
-   6  Post:        the scene is drawn into an MSAA HDR target, then: dual-filter bloom, sun shafts, chromatic aberration, speed blur, sharpening, grading,
-                   filmic shoulder, vignette, grain. Every stage has a fallback: broken shaders or missing GPU features switch the effect off instead of breaking the game.
+   6  Post:        native-resolution HDR color and depth feed contact lighting, a bloom pyramid, and a filmic composite with edge antialiasing.
+                   Depth and mip filtering have independent fallbacks.
    Quality (Settings > Graphics): high = everything, med = PBR + shadows but no post-processing, low = the original cheap look. Add ?safe=1 to the address to force low. ---------- */
-var LX=window.LX={ver:3,fx:{hit:0,boom:0,shot:0,speed:0,flash:0,dmg:0,heal:0,ca:0,pulse:0,blur:0},ctx:'',frames:0,rbc:{}};
+var LX=window.LX={ver:4,fx:{hit:0,boom:0,shot:0,speed:0,flash:0,dmg:0,heal:0,ca:0,pulse:0,blur:0},ctx:'',frames:0,rbc:{}};
 LX.mblur=1;try{LX.mblur=localStorage.getItem('sdrill-mblur')=='0'?0:1}catch(e){}
 LX.bright=1;try{LX.bright=Math.max(.6,Math.min(1.6,parseFloat(localStorage.getItem('sdrill-bright'))||1))}catch(e){}
 LX.q='high';try{LX.q=localStorage.getItem('sdrill-gfx')||(matchMedia('(pointer:coarse)').matches?'low':'high')}catch(e){}
@@ -179,7 +179,7 @@ LX.effectTextures=(()=>{
 })();
 /* per-map look: ex exposure, bl bloom, sat, con contrast, vig vignette, ray sun shafts, rc shaft colour, ts/th shadow/highlight tint, haze (ground fog amount), hz fog height falloff, env reflection strength, cl clouds [cover, opacity, speed, scale, lit, shade], st stars */
 LX.FX={
- Blockfort:{ex:1,bl:.5,sat:1.14,con:1.06,vig:.3,ray:.55,rc:[1,.94,.78],ts:[0,.02,.07],th:[.09,.05,0],haze:.28,hz:.05,env:1,cl:[.52,.55,.6,1.6,[1,1,1],[.62,.7,.84]],st:0},
+ Blockfort:{ex:1,bl:.48,sat:1.16,con:1.07,vig:.22,ray:.52,rc:[1,.9,.69],ts:[0,.033,.095],th:[.11,.058,.005],haze:.19,hz:.058,env:1,cl:[.56,.39,.6,1.6,[1,.96,.86],[.51,.65,.83]],st:0},
  Pillars:{ex:1.04,bl:.58,sat:1.2,con:1.07,vig:.26,ray:.6,rc:[1,.97,.85],ts:[0,.03,.08],th:[.08,.05,.01],haze:.22,hz:.06,env:1.1,cl:[.62,.35,.45,1.3,[1,1,1],[.7,.78,.92]],st:0},
  Canyon:{thr:.86,ex:.98,bl:.8,sat:1.26,con:1.08,vig:.36,ray:1.05,rc:[1,.62,.34],ts:[.06,.0,.1],th:[.14,.07,-.02],haze:.34,hz:.04,env:1.1,cl:[.5,.6,.7,1.5,[1,.62,.4],[.5,.28,.38]],st:.3},
  Suburbia:{ex:1,bl:.5,sat:1.14,con:1.05,vig:.26,ray:.45,rc:[1,.96,.85],ts:[0,.02,.06],th:[.07,.05,.01],haze:.22,hz:.06,env:1,cl:[.5,.5,.5,1.7,[1,1,1],[.66,.74,.88]],st:0},
@@ -192,6 +192,10 @@ LX.FX={
  'Practice Range':{ex:1,bl:.33,sat:1.1,con:1.035,vig:.15,ray:.31,rc:[.99,.97,.88],ts:[0,.025,.065],th:[.035,.038,.008],haze:.16,hz:.048,env:.95,cl:[.62,.38,.34,1.5,[1,1,.98],[.67,.8,.9]],st:0},
  'Hollow Estate':{thr:.68,ex:1.2,bl:.95,sat:1.12,con:1.12,vig:.46,ray:.22,rc:[.55,.65,1],ts:[0,.04,.14],th:[.02,.05,.14],haze:.4,hz:.05,env:1.5,cl:[.56,.5,.3,1.5,[.62,.7,.95],[.1,.13,.22]],st:1}};
 LX.FX['Jovian Terminus']={ex:1.03,thr:1.1,bl:.34,sat:1.06,con:1.025,vig:.19,ray:0,rc:[1,.74,.49],ts:[0,.02,.045],th:[.038,.015,0],haze:.065,hz:.11,env:.78,cl:[.5,.5,.5,1.5,[1,.87,.76],[.62,.48,.45]],st:0};
+LX.FX.Derby={ex:1.03,thr:.94,bl:.56,sat:1.09,con:1.07,vig:.20,ray:0,rc:[.65,.71,1],
+ ts:[.015,.023,.092],th:[.074,.036,.011],haze:.18,hz:.078,env:1.05,cl:[.58,.36,.44,1.5,[.68,.63,.95],[.25,.27,.43]],st:.34};
+LX.FX.Switchyard={ex:1.04,thr:.89,bl:.61,sat:1.11,con:1.07,vig:.22,ray:.70,rc:[1,.72,.48],
+ ts:[.014,.033,.085],th:[.108,.055,.012],haze:.34,hz:.055,env:.92,cl:[.55,.62,.55,1.45,[1,.72,.57],[.42,.42,.64]],st:0};
 LX.FXD={ex:1,bl:.5,sat:1.1,con:1.05,vig:.3,ray:.4,rc:[1,.95,.8],ts:[0,.02,.06],th:[.07,.05,0],haze:.25,hz:.05,env:1,cl:[.5,.5,.5,1.5,[1,1,1],[.66,.74,.88]],st:0};
 /* ---------- GLSL building blocks ---------- */
 /* Filterable value noise shared by cloud lighting and the world-space surface weathering.
@@ -234,13 +238,17 @@ diffuseColor.rgb*=(0.82+0.42*lxMv)*mix(vec3(1.045,0.985,0.925),vec3(0.985,1.015,
 `;
 LX.FOGC=`#if defined(USE_FOG) && !defined(FOG_EXP2)
  float lxFg=smoothstep(fogNear,fogFar,fogDepth);
- float lxHz=(1.0-exp(-fogDepth*uLxFD))*exp(-max(vLxWorld.y,0.0)*uLxFH)*uLxFA;
+ float height=max(0.0,mix(cameraPosition.y,vLxWorld.y,.62));
+ float distanceFog=1.0-exp(-fogDepth*uLxFD);
+ float lxHz=distanceFog*exp(-height*uLxFH)*uLxFA;
  if(uUltra>0.5){
   vec3 ray=normalize(vLxWorld-cameraPosition);
-  float side=pow(max(0.0,dot(ray,uUltraSun)),6.0);
-  float fog=1.0-exp(-fogDepth*uLxFD*.62);
-  vec3 scatter=mix(fogColor,uUltraSky,.12)+uUltraSunInk*side*.13;
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,scatter,clamp(lxFg+lxHz+fog*uUltraVolume*.08,0.0,1.0));
+  float horizon=clamp(1.0-abs(ray.y),0.0,1.0);
+  float facing=max(0.0,dot(ray,uUltraSun));
+  float scatter=facing*facing;scatter*=scatter;
+  vec3 air=mix(uUltraSky,fogColor,.66+.28*horizon)+uUltraSunInk*scatter*.16;
+  float opticalDepth=clamp(lxHz+distanceFog*uUltraVolume*.085,0.0,1.0);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,air,1.0-(1.0-lxFg)*(1.0-opticalDepth));
  } else {
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,clamp(lxFg+lxHz,0.0,1.0));
  }
@@ -300,48 +308,86 @@ LX.localLightChunk=THREE.ShaderChunk.lights_fragment_begin.replace(
   }
  }`
 );
+const softShadowChunk=THREE.ShaderChunk.shadowmap_pars_fragment.replace(
+ /(#if defined\( SHADOWMAP_TYPE_PCF \))[\s\S]*?(#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \))/,
+ `$1
+   vec2 uv=shadowCoord.xy;
+   float z=shadowCoord.z;
+   vec2 spread=vec2(shadowRadius)/shadowMapSize;
+   vec2 a=spread*vec2(.84,.34), b=spread*vec2(-.34,.84);
+   float center=texture2DCompare(shadowMap,uv,z);
+   float ring=texture2DCompare(shadowMap,uv+a,z)+texture2DCompare(shadowMap,uv-a,z)+
+    texture2DCompare(shadowMap,uv+b,z)+texture2DCompare(shadowMap,uv-b,z);
+   float visibility=center+ring;
+   // In clearly lit or occluded regions the outer ring contributes the same weight.
+   if(visibility>0.0&&visibility<5.0){
+    float outer=texture2DCompare(shadowMap,uv+a+b,z)+texture2DCompare(shadowMap,uv+a-b,z)+
+     texture2DCompare(shadowMap,uv-a+b,z)+texture2DCompare(shadowMap,uv-a-b,z);
+    shadow=(center*3.0+ring*2.0+outer)/15.0;
+   }else shadow=visibility*.2;
+  $2`
+);
 LX.localLights=function(shader){
- shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',LX.localLightChunk);
+ shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',LX.localLightChunk)
+  .replace('#include <shadowmap_pars_fragment>',softShadowChunk);
 };
 const ultraLighting={
  enabled:{value:0},sun:{value:new THREE.Vector3(.4,.8,.3)},sky:{value:new THREE.Color(0xa3caff)},
  ground:{value:new THREE.Color(0x77635e)},volume:{value:.7},sunInk:{value:new THREE.Color(0xffd4a4)},
  probeMap:{value:null},probeStrength:{value:0},probeSpan:{value:1}
 };
+const studioLighting={value:0};
 const ultraLightResolve=`
  if(uUltra>0.5){
   vec3 lxN=inverseTransformDirection(normal,viewMatrix);
-
-  float normalUp=clamp(lxN.y*.5+.5,0.0,1.0);
-  float bounce=clamp(.45+.5*lxN.y,0.0,1.0);
-  vec3 hemispherical=mix(uUltraGround,uUltraSky,normalUp);
+  float skyFacing=clamp(lxN.y*.5+.5,0.0,1.0);
   float facing=dot(geometry.viewDir,normal);
   float grazing=1.0-max(0.0,facing);
   float horizon=grazing*grazing;horizon*=horizon;
   float skyReflection=clamp(2.0*facing*lxN.y-dot(geometry.viewDir,viewMatrix[1].xyz),-1.0,1.0);
-  float slope=max(0.0,dot(lxN,uUltraSun));
   vec2 probe=vec2(.76,.78);
   if(uUltraProbeStrength>.001){
    vec2 probeUv=clamp(vLxWorld.xz/uUltraProbeSpan+.5,0.0,1.0);
    probe=mix(probe,texture2D(uUltraProbes,probeUv).rg,uUltraProbeStrength);
   }
-  float ambientVisibility=mix(.30,1.08,probe.x*.63+probe.y*.37);
-  float grounded=mix(.72,1.0,smoothstep(-.1,1.55,vLxWorld.y));
-  reflectedLight.indirectDiffuse*=mix(.89,1.14,bounce)*grounded*ambientVisibility;
-  reflectedLight.indirectDiffuse+=hemispherical*diffuseColor.rgb*(.027+.057*normalUp)*grounded*ambientVisibility;
-  reflectedLight.indirectSpecular+=mix(uUltraGround,uUltraSky,(.5+.5*skyReflection))*
-   (.014+.056*horizon)*(.65+.35*slope)*(1.0-.69*roughnessFactor)*mix(.43,1.0,probe.x);
+  float openSky=mix(.28,1.0,probe.x);
+  float enclosure=mix(.55,1.0,probe.y);
+  float elevated=smoothstep(-.12,1.7,vLxWorld.y);
+  vec3 skyFill=uUltraSky*(.034+.064*skyFacing)*openSky;
+  vec3 bounce=uUltraGround*(.026+.047*(1.0-skyFacing))*enclosure;
+  vec3 sunBounce=uUltraSunInk*(.018+.024*max(dot(lxN,uUltraSun),0.0))*probe.x;
+  reflectedLight.indirectDiffuse*=mix(.79,1.12,elevated)*mix(openSky,enclosure,.42);
+  reflectedLight.indirectDiffuse+=(skyFill+bounce+sunBounce)*diffuseColor.rgb;
+  reflectedLight.indirectSpecular+=mix(uUltraGround,uUltraSky,.5+.5*skyReflection)*
+   (.013+.066*horizon)*(1.0-.66*roughnessFactor)*openSky;
  }
 `;
+// An analytic diffuse sky replaces the filtered cube lookup on arena
+// surfaces. Keep the cube lookup for glossy reflections and studio previews.
+const arenaEnvironmentChunk=THREE.ShaderChunk.lights_fragment_maps
+ .replace('iblIrradiance += getLightProbeIndirectIrradiance( geometry, maxMipLevel );',`
+  if(uUltra>.5){
+   float skyFacing=clamp(dot(geometry.normal,viewMatrix[1].xyz)*.5+.5,0.0,1.0);
+   iblIrradiance+=PI*envMapIntensity*mix(uUltraGround*.10,uUltraSky*.24,skyFacing);
+  }else iblIrradiance+=getLightProbeIndirectIrradiance(geometry,maxMipLevel);
+ `)
+ .replace('radiance += getLightProbeIndirectRadiance( geometry.viewDir, geometry.normal, material.specularRoughness, maxMipLevel );',`
+  if(uUltra>.5&&material.specularRoughness>.62&&metalnessFactor<.18){
+   vec3 reflected=reflect(-geometry.viewDir,geometry.normal);
+   float skyFacing=clamp(dot(reflected,viewMatrix[1].xyz)*.5+.5,0.0,1.0);
+   radiance+=envMapIntensity*mix(uUltraGround*.11,uUltraSky*.31,skyFacing);
+  }else radiance+=getLightProbeIndirectRadiance(geometry.viewDir,geometry.normal,material.specularRoughness,maxMipLevel);
+ `);
 LX.patch=function(material,flags={}){
  const key='lx'+(flags.macro?'m':'')+(flags.sway?'s':'')+(flags.packed?'p':'');
  material.userData.lxFl=flags;
  material.customProgramCacheKey=()=>LX.patchOff?'lx0':key;
- material.onBeforeCompile=function(shader){
+ material.onBeforeCompile=function(shader,renderer){
   if(LX.patchOff)return;
   LX.localLights(shader);
   Object.assign(shader.uniforms,{uLxT:LX.U.time,uLxFH:LX.U.fogH,uLxFD:LX.U.fogD,uLxFA:LX.U.fogA,uLxWind:LX.U.wind,
-   uUltra:ultraLighting.enabled,uUltraSun:ultraLighting.sun,uUltraSky:ultraLighting.sky,uUltraGround:ultraLighting.ground,
+   uUltra:renderer===R?ultraLighting.enabled:studioLighting,
+   uUltraSun:ultraLighting.sun,uUltraSky:ultraLighting.sky,uUltraGround:ultraLighting.ground,
    uUltraVolume:ultraLighting.volume,uUltraSunInk:ultraLighting.sunInk,
    uUltraProbes:ultraLighting.probeMap,uUltraProbeStrength:ultraLighting.probeStrength,uUltraProbeSpan:ultraLighting.probeSpan});
   let vertex='varying vec3 vLxWorld;\nuniform float uLxT;\nuniform float uLxWind;\n'+shader.vertexShader;
@@ -357,7 +403,8 @@ LX.patch=function(material,flags={}){
   let fragment='varying vec3 vLxWorld;\nuniform float uLxFH;\nuniform float uLxFD;\nuniform float uLxFA;\n'+
    'uniform float uUltra;\nuniform vec3 uUltraSun;\nuniform vec3 uUltraSky;\nuniform vec3 uUltraGround;\n'+
    'uniform float uUltraVolume;\nuniform vec3 uUltraSunInk;\nuniform sampler2D uUltraProbes;\nuniform float uUltraProbeStrength;\nuniform float uUltraProbeSpan;\n'+shader.fragmentShader;
-  fragment=fragment.replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n'+ultraLightResolve);
+  fragment=fragment.replace('#include <lights_fragment_maps>',arenaEnvironmentChunk)
+   .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n'+ultraLightResolve);
   if(flags.macro){
    shader.uniforms.uLxNoise={value:LX.noiseTexture()};
    fragment=LX.NOISE+fragment.replace('#include <map_fragment>','#include <map_fragment>\n'+LX.MACRO);
@@ -496,9 +543,11 @@ vec2 p=d.xz/(up+0.28)*uScale+uWind*uT*60.0;float n=lxFbm(p);float c=smoothstep(u
 if(c==0.0&&(uStar==0.0||up<=0.05)){gl_FragColor=vec4(background,1.0);return;}
 float n2=lxFbm(p+uSunD.xz*0.07/(up+0.3));float lit=clamp(0.52+(n-n2)*5.0,0.0,1.0);
 float alongSun=max(dot(d,uSunD),0.0);
-float sa=pow(alongSun,6.0);
-float silver=pow(alongSun,18.0)*smoothstep(0.05,0.32,c)*(1.0-smoothstep(0.32,0.72,c));
-vec3 col=mix(uShade,uLit,lit)+uLit*(sa*0.55*(1.0-c*0.4)+silver*.55);float a=c*uOp*smoothstep(0.015,0.22,up);
+float forward=alongSun*alongSun;forward*=forward;forward*=forward;
+float silver=forward*forward*smoothstep(.05,.30,c)*(1.0-smoothstep(.29,.68,c));
+vec3 cloudShadow=mix(uShade*.76,background*.65,.28);
+vec3 col=mix(cloudShadow,uLit,lit*.88)+uLit*(forward*.20*(1.0-c)+silver*.64);
+float a=c*uOp*smoothstep(.025,.23,up);
 float star=0.0;
 if(uStar>0.0&&up>0.05){
  vec3 sp=d*300.0;float h=h3(floor(sp));
@@ -508,76 +557,43 @@ gl_FragColor=vec4(mix(background,mix(col,vec3(1.0),star),clamp(a+star,0.0,1.0)),
 /* ---------- the post-processing pipeline ---------- */
 LX.GL={};
 LX.GL.vs='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}';
-const bloomExtract=`
-vec3 bright(vec3 c){
- float br=max(max(c.r,c.g),c.b);
- float rq=clamp(br-uThr+uKnee,0.0,2.0*uKnee);
- rq=rq*rq/(4.0*uKnee+0.0001);
- return c*(max(rq,br-uThr)/max(br,0.0001));
-}`;
-LX.GL.down=`uniform sampler2D tIn;uniform vec2 uTexel;uniform float uThr;uniform float uKnee;varying vec2 vUv;
-${bloomExtract}
-vec3 R(vec2 o){return min(texture2D(tIn,vUv+o*uTexel).rgb,vec3(12.0));}
-vec3 S(vec2 o){
- vec3 c=R(o);
- #ifdef PREFILTER
-  c=bright(c);
- #endif
- return c;
+// Prefilter the HDR highlights directly into level zero of the bloom pyramid.
+const bloomPrefilter=`uniform sampler2D tScene;uniform vec2 uTexel;uniform float uThreshold;
+vec3 highlight(vec2 uv){
+ vec3 rgb=clamp(texture2D(tScene,uv).rgb,0.0,12.0);
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ float shoulder=clamp((peak-uThreshold+.35)/.7,0.0,1.0);
+ return rgb*(max(peak-uThreshold,.35*shoulder*shoulder)/max(peak,.0001));
 }
-void main(){
- #ifdef PREFILTER
-  vec3 outer=S(vec2(-2.0,2.0))+S(vec2(2.0,2.0))+S(vec2(-2.0,-2.0))+S(vec2(2.0,-2.0));
-  vec3 edge=S(vec2(0.0,2.0))+S(vec2(-2.0,0.0))+S(vec2(2.0,0.0))+S(vec2(0.0,-2.0));
-  vec3 inner=S(vec2(-1.0,1.0))+S(vec2(1.0,1.0))+S(vec2(-1.0,-1.0))+S(vec2(1.0,-1.0));
-  vec3 r=outer*0.03125+edge*0.0625+(inner+S(vec2(0.0)))*0.125;
- #else
-  // Filter the already-prefiltered bloom with four bilinear taps.
-  vec3 r=(S(vec2(-1.0,1.0))+S(vec2(1.0,1.0))+S(vec2(-1.0,-1.0))+S(vec2(1.0,-1.0)))*0.25;
- #endif
- gl_FragColor=vec4(r,1.0);
-}`;
-// Adjacent bloom kernels share their taps. Extract highlights once on each
-// of the two sample grids, then use bilinear filtering for the same weights.
-LX.GL.bloomExtract=`uniform sampler2D tIn;uniform vec2 uGrid;uniform float cut;
-uniform float uThr;uniform float uKnee;
-${bloomExtract}
-void main(){
- vec2 pixel=floor(gl_FragCoord.xy);
- vec2 source=pixel.y<cut?pixel-.5:pixel-vec2(0.0,cut);
- gl_FragColor=vec4(bright(min(texture2D(tIn,source*uGrid).rgb,vec3(12.0))),1.0);
-}`;
-const bloomFilter=`uniform sampler2D tIn;uniform vec2 uTexel;uniform float cut;
-vec3 tap(vec2 pixel){return texture2D(tIn,pixel*uTexel).rgb;}
 vec3 filterBloom(){
- vec2 pixel=floor(gl_FragCoord.xy);
- vec2 p=pixel+1.5;
- vec3 grid=tap(p+vec2(-.5,-.5))+tap(p+vec2(.5,-.5))+tap(p+vec2(-.5,.5))+tap(p+vec2(.5,.5));
- vec3 staggered=tap(pixel+vec2(1.0,cut+1.0));
- return grid*.125+staggered*.5;
+ vec2 radius=uTexel*1.15;
+ vec3 corners=highlight(vUv+radius)+highlight(vUv-radius)
+  +highlight(vUv+vec2(radius.x,-radius.y))+highlight(vUv+vec2(-radius.x,radius.y));
+ return highlight(vUv)*.4+corners*.15;
 }`;
-LX.GL.bloomFilter=bloomFilter+'\nvoid main(){gl_FragColor=vec4(filterBloom(),1.0);}';
-LX.GL.up=`uniform sampler2D tLow;uniform sampler2D tHigh;uniform vec2 uTexel;uniform float uScatter;varying vec2 vUv;
-vec3 L(vec2 o){return texture2D(tLow,vUv+o*uTexel).rgb;}
+LX.GL.rays=`
+uniform highp sampler2D tDepth;
+uniform sampler2D tScene;
+uniform vec2 uSun;
+uniform float maskSky,uDens,uDecay,uThr;
+varying vec2 vUv;
 void main(){
- vec3 tent=(L(vec2(-0.5,0.5))+L(vec2(0.5,0.5))+L(vec2(-0.5,-0.5))+L(vec2(0.5,-0.5)))*0.25;
- gl_FragColor=vec4(texture2D(tHigh,vUv).rgb+tent*uScatter,1.0);
+ vec2 stepUV=(uSun-vUv)*uDens/12.0;
+ float jitter=fract(dot(floor(gl_FragCoord.xy),vec2(.25,.75)));
+ vec2 uv=vUv+stepUV*jitter;
+ float weight=1.0;
+ vec3 scattered=vec3(0.0);
+ for(int i=0;i<12;i++){
+  uv+=stepUV;
+  if(maskSky<.5||texture2D(tDepth,uv).r>.999995){
+   vec3 source=texture2D(tScene,uv).rgb;
+   float luma=dot(source,vec3(.2126,.7152,.0722));
+   scattered+=min(source,vec3(3.0))*smoothstep(uThr,uThr+.35,luma)*weight;
+  }
+  weight*=uDecay;
+ }
+ gl_FragColor=vec4(scattered*.14,1.0);
 }`;
-LX.GL.bloom=`uniform sampler2D tBloomPyramid;uniform float uMaxLevel;uniform float packedContact;varying vec2 vUv;
-vec3 pairLevels(float lod){
- float low=min(lod,uMaxLevel),high=min(lod+1.0,uMaxLevel);
- return textureLod(tBloomPyramid,vUv,mix(low,high,0.72/1.72)).rgb;
-}
-void main(){
- vec3 glow=pairLevels(0.0)*1.72+pairLevels(2.0)*0.891648;
- glow+=textureLod(tBloomPyramid,vUv,min(4.0,uMaxLevel)).rgb*0.268739;
- float contact=packedContact>.5?textureLod(tBloomPyramid,vUv,0.0).a:1.0;
- gl_FragColor=vec4(glow,contact);
-}`;
-LX.GL.rays=`uniform highp sampler2D tDepth;uniform float maskSky;uniform sampler2D tScene;uniform vec2 uSun;uniform float uDens;uniform float uDecay;uniform float uThr;varying vec2 vUv;
-void main(){vec2 d=(uSun-vUv)*uDens/20.0;vec2 uv=vUv;float ill=1.0;vec3 acc=vec3(0.0);
-for(int i=0;i<20;i++){uv+=d;if(maskSky>.5&&texture2D(tDepth,uv).r<.999995){ill*=uDecay;continue;}vec3 c=texture2D(tScene,uv).rgb;float l=dot(c,vec3(0.299,0.587,0.114));float m=smoothstep(uThr,uThr+0.3,l);acc+=min(c,vec3(4.0))*m*ill*0.1;ill*=uDecay;}
-gl_FragColor=vec4(acc,1.0);}`;
 // Screen-space ambient occlusion in view-space metres. Estimate the local tangent plane
 // from the nearer neighbour on each axis so silhouettes do not produce black outlines.
 const contactFilter=`uniform highp sampler2D tDepth;uniform vec4 depthProjection;
@@ -628,116 +644,141 @@ float filterContact(){
  }
  return clamp(1.0-blocked*.22,.47,1.0);
 }`;
-LX.GL.contact=contactFilter+'\nvoid main(){gl_FragColor=vec4(vec3(filterContact()),1.0);}';
-LX.GL.bloomContact=bloomFilter+contactFilter+
- '\nvoid main(){gl_FragColor=vec4(filterBloom(),floor(filterContact()*255.0+.5)/255.0);}';
-LX.GL.comp=`uniform sampler2D tContact;uniform float useContact;uniform sampler2D tScene;uniform sampler2D tBloom;uniform sampler2D tRays;uniform vec2 uRes;uniform float uTime;uniform float uExp;uniform float uBloom;uniform float uRay;uniform float uVig;uniform float uGrain;uniform float uCA;uniform float uSharp;uniform float uSpeed;uniform float uDmg;uniform float uHeal;uniform float uFlash;uniform float uPulse;uniform float uSat;uniform float uCon;
-uniform vec3 uRayCol;uniform vec3 uTintS;uniform vec3 uTintH;uniform vec3 uFlashCol;varying vec2 vUv;
-float h21(vec2 p){p=fract(p*vec2(233.34,851.73));p+=dot(p,p+23.45);return fract(p.x*p.y);}
-vec3 filmic(vec3 x){
- vec3 a=x*(2.10*x+.06);
- vec3 b=x*(2.00*x+.57)+.14;
- vec3 grade=clamp(a/b,0.0,1.0);
- float peak=max(x.r,max(x.g,x.b));
- float compression=smoothstep(1.4,4.5,peak)*.19;
- return mix(grade,vec3(dot(grade,vec3(.2126,.7152,.0722))),compression);
+LX.GL.prefilter='varying vec2 vUv;\n'+bloomPrefilter+'\nvoid main(){gl_FragColor=vec4(filterBloom()*.25,1.0);}';
+LX.GL.depthPrefilter=contactFilter+bloomPrefilter+
+ '\nvoid main(){gl_FragColor=vec4(filterBloom()*.25,filterContact());}';
+LX.GL.comp=`
+uniform sampler2D tScene,tBloom,tRays;
+uniform vec2 uRes;
+uniform float uTime,uExp,uBloom,uRay,uVig,uGrain,uCA,uSpeed,uDmg,uHeal,uFlash,uPulse,uSat,uCon;
+uniform vec3 uRayCol,uTintS,uTintH;
+varying vec2 vUv;
+const vec3 luminanceWeights=vec3(.2126,.7152,.0722);
+float luminance(vec3 rgb){return dot(rgb,luminanceWeights);}
+float grain(vec2 p){p=fract(p*vec2(233.34,851.73));p+=dot(p,p+23.45);return fract(p.x*p.y);}
+float lightness(vec3 rgb){float y=luminance(rgb);return y/(1.0+y);}
+vec3 resolveEdge(vec3 center,vec2 uv){
+ vec2 pixel=1.0/uRes;
+ vec3 left=texture2D(tScene,uv-vec2(pixel.x,0.0)).rgb;
+ vec3 right=texture2D(tScene,uv+vec2(pixel.x,0.0)).rgb;
+ vec3 bottom=texture2D(tScene,uv-vec2(0.0,pixel.y)).rgb;
+ vec3 top=texture2D(tScene,uv+vec2(0.0,pixel.y)).rgb;
+ float mid=lightness(center),l=lightness(left),r=lightness(right),b=lightness(bottom),t=lightness(top);
+ float lo=min(mid,min(min(l,r),min(b,t))),hi=max(mid,max(max(l,r),max(b,t)));
+ float contrast=hi-lo;
+ if(contrast<max(.035,hi*.12))return max(vec3(0.0),center+.095*(center-(left+right+top+bottom)*.25));
+ float acrossX=abs(l-r),acrossY=abs(b-t);
+ vec2 normal=vec2(r-l,t-b);
+ if(max(acrossX,acrossY)<contrast*.2)return mix(center,(left+right+top+bottom)*.25,.16);
+ normal*=inversesqrt(max(dot(normal,normal),1e-6));
+ float subpixel=abs((l+r+b+t)*.25-mid)/max(contrast,.001);
+ vec3 nearEdge=texture2D(tScene,uv+normal*pixel*.47).rgb;
+ vec3 farEdge=texture2D(tScene,uv-normal*pixel*.47).rgb;
+ return mix(center,(nearEdge+farEdge)*.5,.42+.5*smoothstep(.1,.65,subpixel));
 }
-void main(){vec2 uv=vUv;vec2 c=uv-0.5;float r2=dot(c,c);float rr=sqrt(r2);vec3 col;vec2 off=c*uCA*(0.3+r2*2.4);
-vec3 center=texture2D(tScene,uv).rgb;
-vec3 fringe=vec3(0.0);
-if(uCA!=0.0)fringe=vec3(texture2D(tScene,uv+off).r-center.r,0.0,texture2D(tScene,uv-off).b-center.b);
-col=center;
-if(uSpeed>0.002){
- vec2 stepUV=c*uSpeed*.028;
- for(int i=1;i<=5;i++)col+=texture2D(tScene,uv-stepUV*float(i)).rgb;
- col*=1.0/6.0;
+vec3 filmic(vec3 rgb){
+ float y=luminance(rgb);
+ vec3 toe=rgb*(.90+.10*smoothstep(0.0,.16,y));
+ vec3 grade=clamp((toe*(2.32*toe+.055))/(toe*(2.18*toe+.55)+.145),0.0,1.0);
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ return mix(grade,vec3(luminance(grade)),.22*smoothstep(1.0,4.0,peak));
 }
-col+=fringe;
-vec2 px=1.0/uRes;vec3 bl=(texture2D(tScene,uv+vec2(px.x,0.0)).rgb+texture2D(tScene,uv-vec2(px.x,0.0)).rgb+texture2D(tScene,uv+vec2(0.0,px.y)).rgb+texture2D(tScene,uv-vec2(0.0,px.y)).rgb)*0.25;
-col+=(col-bl)*uSharp;col=max(col,vec3(0.0));
-vec4 bloom=texture2D(tBloom,uv);
-if(useContact>1.5)col*=bloom.a;
-else if(useContact>.5)col*=texture2D(tContact,uv).r;
-col+=bloom.rgb*uBloom;if(uRay>0.0)col+=texture2D(tRays,uv).rgb*uRay*uRayCol;col+=uFlashCol*uFlash;col*=uExp;
-float l=dot(col,vec3(0.299,0.587,0.114));col=mix(vec3(l),col,uSat);col=(col-0.5)*uCon+0.5;col+=mix(uTintS,uTintH,smoothstep(0.1,0.9,l))*0.1;col=filmic(max(col,vec3(0.0)));
-float lh=dot(col,vec3(0.299,0.587,0.114));col=mix(col,vec3(lh),smoothstep(0.85,1.0,lh)*0.22);
-float vg=1.0-smoothstep(0.2,0.85,rr*1.15*(1.0+uPulse));col*=mix(1.0-uVig,1.0,vg);
-col=mix(col,col*vec3(1.0,0.34,0.3),uDmg*smoothstep(0.15,0.75,rr*1.4));col+=vec3(0.02,0.1,0.05)*uHeal*smoothstep(0.2,0.8,rr);
-float g=h21(uv*uRes+fract(uTime)*91.7)-0.5;col+=g*uGrain;col+=(h21(uv*uRes*1.7+3.1)-0.5)/255.0;
-gl_FragColor=vec4(col,1.0);}`;
+void main(){
+ vec2 uv=vUv,centered=uv-.5;
+ float radius=length(centered);
+ vec3 center=texture2D(tScene,uv).rgb;
+ vec3 col=resolveEdge(center,uv);
+ if(uSpeed>.002){
+  vec2 motion=centered*uSpeed*.112;
+  vec3 streak=texture2D(tScene,uv-motion*.30).rgb+texture2D(tScene,uv-motion*.65).rgb
+   +texture2D(tScene,uv-motion).rgb;
+  col=(col+streak)*.25;
+ }
+ if(uCA!=0.0){
+  vec2 offset=centered*uCA*(.25+radius*radius*2.0);
+  col+=vec3(texture2D(tScene,uv+offset).r-center.r,0.0,texture2D(tScene,uv-offset).b-center.b);
+ }
+ #ifdef BLOOM_MIPS
+  vec4 local=textureLod(tBloom,uv,0.0);
+  vec3 bloom=local.rgb*.68+textureLod(tBloom,uv,1.55).rgb*.8+textureLod(tBloom,uv,3.8).rgb*.95;
+  col*=mix(1.0,local.a,.83);
+ #else
+  vec4 local=texture2D(tBloom,uv);
+  vec2 spread=5.0/uRes;
+  vec3 bloom=local.rgb*1.4+(texture2D(tBloom,uv+spread).rgb+texture2D(tBloom,uv-spread).rgb)*.38;
+  col*=mix(1.0,local.a,.83);
+ #endif
+ col+=bloom*(4.0*uBloom);
+ if(uRay>0.0)col+=texture2D(tRays,uv).rgb*uRay*uRayCol;
+ col=(max(col,vec3(0.0))+vec3(1.0,.97,.9)*uFlash)*uExp;
+ float y=luminance(col);
+ col=mix(vec3(y),col,uSat);
+ col=(col-.18)*uCon+.18;
+ vec3 tint=mix(uTintS,uTintH,smoothstep(.10,.95,y));
+ col=filmic(max(vec3(0.0),col*(1.0+tint*.62)+tint*.018));
+ col*=1.0-uVig*smoothstep(.23,.79,radius*(1.0+uPulse));
+ col=mix(col,col*vec3(1.0,.34,.3),uDmg*smoothstep(.15,.75,radius*1.4));
+ col+=vec3(.02,.1,.05)*uHeal*smoothstep(.2,.8,radius);
+ col+=(grain(gl_FragCoord.xy+fract(uTime)*91.7)-.5)*(uGrain+1.0/255.0);
+ gl_FragColor=vec4(col,1.0);
+}`;
 LX.initPost=function(){if(LX.inited||typeof R=='undefined')return;LX.inited=true;
  try{
   const gl2=R.capabilities.isWebGL2;
   LX.hdr=!!(gl2&&R.extensions.has('EXT_color_buffer_float'));
-  LX.msaa=gl2&&!!THREE.WebGLMultisampleRenderTarget?4:0;
-  const sh=(f,u,defines={})=>new THREE.ShaderMaterial({defines,uniforms:u,vertexShader:LX.GL.vs,fragmentShader:f,depthTest:false,depthWrite:false});
-  const T=()=>({value:null}),V2=()=>({value:new THREE.Vector2()}),F=v=>({value:v}),V3=()=>({value:new THREE.Vector3()});
-  LX.mPrefilter=sh(LX.GL.down,{tIn:T(),uTexel:V2(),uThr:F(.8),uKnee:F(.45)},{PREFILTER:1});
-  LX.mExtract=sh(LX.GL.bloomExtract,{tIn:T(),uGrid:V2(),cut:F(0),uThr:F(.8),uKnee:F(.45)});
-  LX.mFilter=sh(LX.GL.bloomFilter,{tIn:T(),uTexel:V2(),cut:F(0)});
-  if(gl2)LX.mBloom=sh(LX.GL.bloom,{tBloomPyramid:T(),uMaxLevel:F(4),packedContact:F(0)});
-  LX.mDown=sh(LX.GL.down,{tIn:T(),uTexel:V2()});LX.mUp=sh(LX.GL.up,{tLow:T(),tHigh:T(),uTexel:V2(),uScatter:F(.7)});
-  LX.mRays=sh(LX.GL.rays,{tDepth:T(),maskSky:F(0),tScene:T(),uSun:V2(),uDens:F(.95),uDecay:F(.93),uThr:F(.7)});
-  if(gl2){
-   LX.mContact=sh(LX.GL.contact,{tDepth:T(),depthProjection:{value:new THREE.Vector4()},xyProjection:{value:new THREE.Vector4()},pixel:V2(),focal:F(1)});
-   LX.mBloomContact=sh(LX.GL.bloomContact,{...LX.mFilter.uniforms,...LX.mContact.uniforms});
-  }
-  LX.mComp=sh(LX.GL.comp,{tContact:T(),useContact:F(0),tScene:T(),tBloom:T(),tRays:T(),uRes:V2(),uTime:F(0),uExp:F(1),uBloom:F(.5),uRay:F(0),uVig:F(.3),uGrain:F(.03),uCA:F(.0015),uSharp:F(.22),uSpeed:F(0),uDmg:F(0),uHeal:F(0),uFlash:F(0),uPulse:F(0),uSat:F(1.1),uCon:F(1.05),uRayCol:V3(),uTintS:V3(),uTintH:V3(),uFlashCol:V3()});
+  const shader=(fragment,uniforms,defines={})=>new THREE.ShaderMaterial({
+   defines,uniforms,vertexShader:LX.GL.vs,fragmentShader:fragment,depthTest:false,depthWrite:false
+  });
+  const T=()=>({value:null}),V2=()=>({value:new THREE.Vector2()}),F=value=>({value}),V3=()=>({value:new THREE.Vector3()});
+  const highlights={tScene:T(),uTexel:V2(),uThreshold:F(.8)};
+  LX.mPrefilter=shader(LX.GL.prefilter,highlights);
+  if(gl2)LX.mDepthPrefilter=shader(LX.GL.depthPrefilter,{
+   ...highlights,tDepth:T(),depthProjection:{value:new THREE.Vector4()},xyProjection:{value:new THREE.Vector4()},pixel:V2(),focal:F(1)
+  });
+  LX.mRays=shader(LX.GL.rays,{tDepth:T(),maskSky:F(0),tScene:T(),uSun:V2(),uDens:F(.95),uDecay:F(.91),uThr:F(.61)});
+  LX.mComp=shader(LX.GL.comp,{tScene:T(),tBloom:T(),tRays:T(),uRes:V2(),uTime:F(0),uExp:F(1),uBloom:F(.5),
+   uRay:F(0),uVig:F(.24),uGrain:F(.007),uCA:F(0),uSpeed:F(0),uDmg:F(0),uHeal:F(0),uFlash:F(0),uPulse:F(0),
+   uSat:F(1.1),uCon:F(1.05),uRayCol:V3(),uTintS:V3(),uTintH:V3()});
   const triangle=new THREE.BufferGeometry();
   triangle.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
   triangle.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,2,0,0,2],2));
   LX.quad=new THREE.Mesh(triangle,LX.mComp);LX.quad.frustumCulled=false;LX.qs=new THREE.Scene();LX.qs.add(LX.quad);LX.qc=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   LX.sunV=new THREE.Vector3();LX.mkRT();addEventListener('resize',()=>{if(LX.rtS)LX.mkRT()})}catch(e){LX.fail('init',e)}};
 LX.releasePostTargets=function(){
- for(const target of [LX.rtS,...(LX.rtD||[]),...(LX.rtU||[]),LX.rtR,LX.rtBloom,LX.rtContact,LX.rtExtract])target?.dispose();
- LX.rtS=LX.rtD=LX.rtU=LX.rtR=LX.rtBloom=LX.rtContact=LX.rtExtract=null;
- LX.packedContact=false;
+ for(const target of [LX.rtS,LX.rtBloom,LX.rtR])target?.dispose();
+ LX.rtS=LX.rtBloom=LX.rtR=null;
 };
-LX.mkRT=function(){try{const sz=new THREE.Vector2();R.getDrawingBufferSize(sz);const w=Math.max(2,sz.x),h=Math.max(2,sz.y);
-  const target=(width,height,depth)=>{
-   const Target=depth&&LX.msaa?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget;
-   const rt=new Target(width,height,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,
-    format:THREE.RGBAFormat,type:LX.hdr?THREE.HalfFloatType:THREE.UnsignedByteType,
-    depthBuffer:depth,stencilBuffer:false});
-   if(depth&&LX.msaa)rt.samples=LX.msaa;
-   return rt;
-  };
+LX.mkRT=function(){
+ try{
+  const size=R.getDrawingBufferSize(new THREE.Vector2());
+  const w=Math.max(2,size.x),h=Math.max(2,size.y);
+  const target=(width,height,depth,type)=>new THREE.WebGLRenderTarget(width,height,{
+   minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBAFormat,type,
+   depthBuffer:depth,stencilBuffer:false
+  });
   LX.releasePostTargets();
-  LX.rtS=target(w,h,true);
-  LX.rtD=[];LX.rtU=[];
-  let cw=Math.max(2,w>>1),ch=Math.max(2,h>>1);
-  if(!LX.extractFailed&&LX.hdr&&cw>=64&&ch>=64&&ch*2+3<=R.capabilities.maxTextureSize){
-   // At odd sizes the two grids differ from direct taps by less than 1/64 of a source pixel.
-   LX.rtExtract=target(cw+2,ch*2+3,false);
-   const E=LX.mExtract.uniforms,B=LX.mFilter.uniforms;
-   E.uGrid.value.set(1/cw,1/ch);E.cut.value=B.cut.value=ch+2;
-   B.uTexel.value.set(1/LX.rtExtract.width,1/LX.rtExtract.height);B.tIn.value=LX.rtExtract.texture;
-  }
-  if(LX.mBloom&&!LX.mipBloomFailed){
-   const pyramid=target(cw,ch,false);
-   pyramid.texture.generateMipmaps=true;
-   pyramid.texture.minFilter=THREE.LinearMipmapLinearFilter;
-   LX.rtD.push(pyramid);
-   LX.rtBloom=target(cw,ch,false);
-  }else{
-   for(let i=0;i<5;i++){
-    LX.rtD.push(target(cw,ch,false));
-    if(i<4)LX.rtU.push(target(cw,ch,false));
-    cw=Math.max(2,cw>>1);ch=Math.max(2,ch>>1);
-   }
-  }
-  if(LX.mContact&&!LX.contactFailed){
-   LX.rtS.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);
-   // Both filters operate at the same resolution. Carry contact shading in
-   // the bloom alpha channel and preserve its original 8-bit quantization.
-   LX.packedContact=!!(LX.rtBloom&&LX.rtExtract&&!LX.packedContactFailed);
-   if(!LX.packedContact)LX.rtContact=new THREE.WebGLRenderTarget(Math.max(2,w>>1),Math.max(2,h>>1),{
-    format:THREE.RedFormat,depthBuffer:false,stencilBuffer:false});
-  }
-  LX.rtR=target(Math.max(2,w>>2),Math.max(2,h>>2),false);LX.sw=w;LX.sh=h;
-  LX.mComp.uniforms.uRes.value.set(sz.x,sz.y);LX.checkTargets=true
- }catch(e){LX.fail('targets',e)}};
-LX.fail=function(why,e){LX.postDead=true;LX.postOn=false;ultraLighting.enabled.value=0;LX.releasePostTargets();try{console.warn('LUMEN post-processing disabled ('+why+')',e||'')}catch(x){}};
+  const sceneType=LX.hdr?THREE.HalfFloatType:THREE.UnsignedByteType;
+  // The main pass is native resolution and single-sampled. Resolve visible
+  // edges during grading to avoid a full-screen color and depth blit.
+  LX.rtS=target(w,h,true,sceneType);
+  if(LX.mDepthPrefilter&&!LX.contactFailed)LX.rtS.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);
+  // Bloom is stored scaled in RGBA8 and decoded during grading, so generating
+  // mipmaps never depends on half-float texture filtering support.
+  LX.rtBloom=target(Math.max(2,w>>1),Math.max(2,h>>1),false,THREE.UnsignedByteType);
+  const useMips=R.capabilities.isWebGL2&&!LX.bloomMipsFailed;
+  if(useMips){
+   LX.rtBloom.texture.generateMipmaps=true;
+   LX.rtBloom.texture.minFilter=THREE.LinearMipmapLinearFilter;
+   LX.mComp.defines.BLOOM_MIPS=1;
+  }else delete LX.mComp.defines.BLOOM_MIPS;
+  LX.mComp.needsUpdate=true;
+  LX.rtR=target(Math.max(2,w>>2),Math.max(2,h>>2),false,THREE.UnsignedByteType);
+  LX.sw=w;LX.sh=h;
+  LX.mComp.uniforms.uRes.value.set(w,h);
+  LX.checkTargets=true;
+ }catch(e){LX.fail('targets',e)}
+};
+LX.fail=function(why,e){LX.postDead=true;LX.postOn=false;ultraLighting.enabled.value=0;LX.releasePostTargets();LX.applyBrightness();try{console.warn('LUMEN post-processing disabled ('+why+')',e||'')}catch(x){}};
 LX.active=function(){return LX.postOn&&!LX.postDead&&LX.inited&&!(R.xr&&R.xr.isPresenting)};
 LX.renderPass=function(material,target){
  LX.quad.material=material;
@@ -756,111 +797,93 @@ LX.render=function(sc,cam){
  try{const U=LX.mComp.uniforms,fx=LX.fx,m=LX.mp||LX.FXD,qd=LX.renderPass;
   const sceneTarget=LX.rtS;
   R.setRenderTarget(sceneTarget);
-  // Resolve depth with color when the contact pass samples it. The color-only fallback skips the depth blit.
-  if(sceneTarget.isWebGLMultisampleRenderTarget&&!sceneTarget.depthTexture)sceneTarget.depthBuffer=false;
-  try{
-   renderWorldColor(sc,cam);
-   // Three has resolved both sampled attachments. The next scene clears
-   // these multisample renderbuffers, so the GPU need not retain their tiles.
-   if(sceneTarget.isWebGLMultisampleRenderTarget){
-    const gl=R.getContext();
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
-   }
-  }finally{sceneTarget.depthBuffer=true}
-  U.useContact.value=0;U.tContact.value=null;
+  renderWorldColor(sc,cam);
+  const filter=sceneTarget.depthTexture?LX.mDepthPrefilter:LX.mPrefilter,values=filter.uniforms;
+  values.tScene.value=sceneTarget.texture;
+  values.uTexel.value.set(1/LX.sw,1/LX.sh);
+  values.uThreshold.value=m.thr||.85;
   if(sceneTarget.depthTexture){
-   const contact=LX.mContact.uniforms;
-   contact.tDepth.value=sceneTarget.depthTexture;
    const inv=cam.projectionMatrixInverse.elements;
-   contact.depthProjection.value.set(inv[11],inv[15],inv[10],inv[14]);
-   contact.xyProjection.value.set(inv[0],inv[5],inv[12],inv[13]);
-   contact.focal.value=LX.sh*cam.projectionMatrix.elements[5]*.5;
-   contact.pixel.value.set(1/LX.sw,1/LX.sh);
-   if(LX.packedContact)U.useContact.value=2;
-   else {
-    qd(LX.mContact,LX.rtContact);
-    U.tContact.value=LX.rtContact.texture;U.useContact.value=1;
-   }
+   values.tDepth.value=sceneTarget.depthTexture;
+   values.depthProjection.value.set(inv[11],inv[15],inv[10],inv[14]);
+   values.xyProjection.value.set(inv[0],inv[5],inv[12],inv[13]);
+   values.focal.value=LX.sh*cam.projectionMatrix.elements[5]*.5;
+   values.pixel.value.set(1/LX.sw,1/LX.sh);
   }
-  const pre=LX.mPrefilter.uniforms,D=LX.mDown.uniforms,Up=LX.mUp.uniforms,nd=LX.rtD.length;
-  pre.tIn.value=LX.rtS.texture;pre.uTexel.value.set(1/LX.sw,1/LX.sh);pre.uThr.value=m.thr||.92;
-  if(LX.rtExtract){
-   const E=LX.mExtract.uniforms;E.tIn.value=pre.tIn.value;E.uThr.value=pre.uThr.value;
-   qd(LX.mExtract,LX.rtExtract);qd(LX.packedContact?LX.mBloomContact:LX.mFilter,LX.rtD[0]);
-  }else qd(LX.mPrefilter,LX.rtD[0]);
-  if(LX.rtBloom){
-   const B=LX.mBloom.uniforms,pyramid=LX.rtD[0];
-   B.tBloomPyramid.value=pyramid.texture;
-   B.uMaxLevel.value=Math.min(4,Math.floor(Math.log2(Math.max(pyramid.width,pyramid.height))));
-   B.packedContact.value=Number(LX.packedContact);
-   qd(LX.mBloom,LX.rtBloom);
-  }else{
-   for(let i=1;i<nd;i++){
-    const src=LX.rtD[i-1];D.tIn.value=src.texture;D.uTexel.value.set(1/src.width,1/src.height);qd(LX.mDown,LX.rtD[i]);
-   }
-   for(let i=nd-2;i>=0;i--){const low=i==nd-2?LX.rtD[i+1]:LX.rtU[i+1];Up.tLow.value=low.texture;Up.tHigh.value=LX.rtD[i].texture;Up.uTexel.value.set(1/low.width,1/low.height);Up.uScatter.value=.72;qd(LX.mUp,LX.rtU[i])}
-  }
+  qd(filter,LX.rtBloom);
   /* sun shafts */
-  let ray=0;if(m.ray>0&&typeof skyDir=='function'&&typeof C!='undefined'){const d=skyDir(),v=LX.sunV;v.set(C.position.x+d[0]*100,C.position.y+d[1]*100,C.position.z+d[2]*100);v.project(cam);
+  let ray=0;if(m.ray>0&&typeof skyDir=='function'){const d=skyDir(),v=LX.sunV;v.setFromMatrixPosition(cam.matrixWorld);v.set(v.x+d[0]*100,v.y+d[1]*100,v.z+d[2]*100);v.project(cam);
    if(v.z<1){const e=1-Math.min(1,Math.max(0,(Math.max(Math.abs(v.x),Math.abs(v.y))-.8)/1.2));ray=m.ray*e;if(ray>0){const R_=LX.mRays.uniforms;R_.maskSky.value=sceneTarget.depthTexture?1:0;R_.tDepth.value=sceneTarget.depthTexture||null;R_.uSun.value.set(v.x*.5+.5,v.y*.5+.5);R_.tScene.value=LX.rtS.texture;qd(LX.mRays,LX.rtR)}}}
-  U.tScene.value=LX.rtS.texture;U.tBloom.value=(LX.rtBloom||LX.rtU[0]).texture;U.tRays.value=LX.rtR.texture;U.uTime.value=LX.U.time.value;
-  U.uExp.value=m.ex*LX.bright;U.uBloom.value=m.bl*.5*(1+fx.boom*.9+fx.shot*.15);U.uRay.value=ray*(1+fx.flash*.5);U.uVig.value=m.vig+fx.dmg*.12;U.uGrain.value=(m.gr==null?.03:m.gr);
+  U.tScene.value=LX.rtS.texture;U.tBloom.value=LX.rtBloom.texture;U.tRays.value=LX.rtR.texture;U.uTime.value=LX.U.time.value;
+  U.uExp.value=m.ex*LX.bright;U.uBloom.value=m.bl*.41*(1+fx.boom*.9+fx.shot*.15);U.uRay.value=ray*(1+fx.flash*.5);U.uVig.value=m.vig+fx.dmg*.12;U.uGrain.value=(m.gr==null?.03:m.gr);
   const fringe=fx.ca*.012+fx.boom*.006+fx.dmg*.004;
   U.uCA.value=fringe*Math.max(LX.sw,LX.sh)>=.05?fringe:0;
-  U.uSharp.value=.2;U.uSpeed.value=LX.mblur?Math.min(1,fx.speed+fx.blur):0;U.uDmg.value=Math.min(1,fx.dmg);U.uHeal.value=fx.heal;U.uFlash.value=fx.flash;U.uPulse.value=fx.pulse;U.uSat.value=m.sat*(1-fx.dmg*.2);U.uCon.value=m.con;
-  U.uRayCol.value.set(m.rc[0],m.rc[1],m.rc[2]);U.uTintS.value.set(m.ts[0],m.ts[1],m.ts[2]);U.uTintH.value.set(m.th[0],m.th[1],m.th[2]);U.uFlashCol.value.set(1,.97,.9);
+  U.uSpeed.value=LX.mblur?Math.min(1,fx.speed+fx.blur):0;U.uDmg.value=Math.min(1,fx.dmg);U.uHeal.value=fx.heal;U.uFlash.value=fx.flash;U.uPulse.value=fx.pulse;U.uSat.value=m.sat*(1-fx.dmg*.2);U.uCon.value=m.con;
+  U.uRayCol.value.set(m.rc[0],m.rc[1],m.rc[2]);U.uTintS.value.set(m.ts[0],m.ts[1],m.ts[2]);U.uTintH.value.set(m.th[0],m.th[1],m.th[2]);
   qd(LX.mComp,null);
   LX.frames++;if(LX.checkTargets||LX.frames==4||LX.frames%240==0)LX.verify()}catch(e){R.setRenderTarget(null);LX.fail('render',e);R.render(sc,cam)}};
 /* diagnostics: broken shader programs and GL errors switch the offending feature off instead of blanking the game */
-LX.verify=function(){try{const ps=(R.info&&R.info.programs)||[],bad=ps.filter(p=>p.diagnostics&&p.diagnostics.runnable===false);
-  if(bad.length){
-   if(LX.packedContact&&R.properties.get(LX.mBloomContact).currentProgram?.diagnostics?.runnable===false){
-    LX.packedContactFailed=true;LX.mkRT();return;
+LX.verify=function(){
+ try{
+  const failed=material=>material&&R.properties.get(material).currentProgram?.diagnostics?.runnable===false;
+  const terrain=mapG?.userData.terrainLayers;
+  const terrainMaterial=terrain&&((LX.q==='low'&&lowMaterials.get(terrain.material))||terrain.material);
+  if(failed(terrainMaterial)){
+   LX.terrainArrayFailed=true;
+   releaseTerrainLayers(mapG,true);
+   LX.checkTargets=true;
+   return;
+  }
+  if(LX.active()){
+   if(LX.rtS?.depthTexture&&failed(LX.mDepthPrefilter)){
+    LX.contactFailed=true;LX.mkRT();return;
    }
-   const terrain=mapG?.userData.terrainLayers;
-   if(terrain&&R.properties.get(terrain.material).currentProgram?.diagnostics?.runnable===false){
-    LX.terrainArrayFailed=true;releaseTerrainLayers(mapG,true);return;
+   if(failed(LX.mComp)&&!LX.bloomMipsFailed){
+    LX.bloomMipsFailed=true;LX.mkRT();return;
    }
-   if(LX.rtExtract&&[LX.mExtract,LX.mFilter].some(m=>R.properties.get(m).currentProgram?.diagnostics?.runnable===false)){
-    LX.extractFailed=true;LX.mkRT();return;
-   }
-   if(LX.rtContact&&R.properties.get(LX.mContact).currentProgram?.diagnostics?.runnable===false){
-    LX.contactFailed=true;LX.mkRT();return
-   }
-   if(LX.rtBloom){
-    const program=R.properties.get(LX.mBloom).currentProgram;
-    if(program?.diagnostics?.runnable===false){LX.mipBloomFailed=true;LX.mkRT();return}
-   }
-   const post=[LX.mPrefilter,LX.mDown,LX.mUp,LX.mRays,LX.mComp].some(m=>{try{const pr=R.properties.get(m),cp=pr&&pr.currentProgram;return cp&&cp.diagnostics&&cp.diagnostics.runnable===false}catch(e){return false}});
-   if(post)LX.fail('a post-processing shader failed to compile');
-   if(bad.some(p=>p.name==='MeshStandardMaterial'||p.name==='MeshPhysicalMaterial')&&!LX.patchOff){LX.patchOff=true;LX.refresh();console.warn('LUMEN: fog/dirt patch disabled (shader error)')}}
-  // getError synchronizes with the graphics driver. Validate new targets
-  // when first rendered instead of polling an unchanged framebuffer.
+   if([LX.mPrefilter,LX.mRays,LX.mComp].some(failed))LX.fail('a lighting shader failed to compile');
+  }
+  if(!LX.patchOff&&R.info.programs.some(p=>
+   (p.name==='MeshStandardMaterial'||p.name==='MeshPhysicalMaterial')&&p.diagnostics?.runnable===false)){
+   LX.patchOff=true;LX.refresh();
+   console.warn('LUMEN: terrain lighting patch disabled (shader error)');
+  }
   if(!LX.checkTargets)return;
   LX.checkTargets=false;
-  const gl=R.getContext();let framebufferError=false;
+  const gl=R.getContext();
+  let framebufferError=false,mipmapError=false;
   for(let i=0,error;i<8&&(error=gl.getError());i++){
    framebufferError||=error===gl.INVALID_FRAMEBUFFER_OPERATION;
-   if(LX.rtBloom&&error===gl.INVALID_OPERATION){LX.mipBloomFailed=true;framebufferError=true}
+   mipmapError||=error===gl.INVALID_OPERATION;
   }
-  if(framebufferError&&mapG?.userData.terrainLayers){
+  if(mipmapError&&LX.rtBloom?.texture.generateMipmaps){
+   LX.bloomMipsFailed=true;LX.mkRT();return;
+  }
+  if(framebufferError&&LX.rtS?.depthTexture){
+   LX.contactFailed=true;LX.mkRT();return;
+  }
+  if(framebufferError&&LX.active()&&LX.hdr){
+   LX.hdr=false;LX.mkRT();return;
+  }
+  if(framebufferError&&terrain){
    LX.terrainArrayFailed=true;releaseTerrainLayers(mapG,true);LX.checkTargets=true;return;
   }
-  if(framebufferError&&LX.postOn){
-   if(LX.rtContact){LX.contactFailed=true;LX.mkRT()}
-   else if(LX.rtBloom&&LX.mipBloomFailed)LX.mkRT();
-   else if(LX.hdr){LX.hdr=false;LX.mkRT();console.warn('LUMEN: half-float target unsupported, using 8-bit')}
-   else LX.fail('framebuffer');
-  }
- }catch(e){}};
+  if(framebufferError&&LX.active())LX.fail('framebuffer');
+ }catch(e){}
+};
 LX.refresh=function(){try{S.traverse(o=>{const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];for(const m of ms)if(m.onBeforeCompile&&m.userData&&m.userData.lxFl){m.needsUpdate=true}})}catch(e){}};
 /* ---------- per-map look + per-frame bookkeeping ---------- */
 LX.setMap=function(name){const f=LX.FX[name]||LX.FXD;LX.mp=Object.assign({},f);LX.mp.gr=name=='Hollow Estate'?.019:.009;LX.U.fogA.value=f.haze;LX.U.fogH.value=f.hz*(f.haze>.4?.7:1);LX.U.fogD.value=.012+f.haze*.014;return LX.mp};
 LX.tick=function(dt){LX.U.time.value+=dt;const f=LX.fx,k=n=>Math.exp(-n*dt);f.hit*=k(9);f.boom*=k(2.6);f.shot*=k(16);f.flash*=k(3.4);f.ca*=k(7);f.dmg*=k(2.4);f.heal*=k(2.2);f.pulse*=k(5);f.blur*=k(4)};
-LX.setQuality=function(q){LX.q=q;LX.postOn=q=='high'&&!LX.postDead&&!LX.safe;ultraLighting.enabled.value=LX.postOn?1:0;if(!LX.postOn)LX.releasePostTargets();try{localStorage.setItem('sdrill-gfx',q)}catch(e){}};
+LX.setQuality=function(q){LX.q=q;LX.postOn=q=='high'&&!LX.postDead&&!LX.safe;ultraLighting.enabled.value=LX.postOn?1:0;if(!LX.postOn)LX.releasePostTargets();LX.applyBrightness();try{localStorage.setItem('sdrill-gfx',q)}catch(e){}};
 /* brightness setting: scales post-processing exposure (or tone-mapping exposure when post-processing is off) */
+LX.applyBrightness=function(){
+ const toneMapping=!LX.postOn&&Math.abs(LX.bright-1)>.01?THREE.LinearToneMapping:THREE.NoToneMapping;
+ if(R.toneMapping!==toneMapping){R.toneMapping=toneMapping;LX.refresh()}
+ R.toneMappingExposure=LX.bright;
+};
 LX.setBright=function(v){v=Math.max(.6,Math.min(1.6,+v||1));LX.bright=v;try{localStorage.setItem('sdrill-bright',v)}catch(e){}
- if(typeof R!='undefined'&&!LX.active()){const on=Math.abs(v-1)>.01;const tm=on?THREE.LinearToneMapping:THREE.NoToneMapping;if(R.toneMapping!==tm){R.toneMapping=tm;LX.refresh()}R.toneMappingExposure=v}
+ LX.applyBrightness();
  for(const id of['br','br2']){const e=document.getElementById(id);if(e)e.value=v}};
 LX.initBright=function(){for(const id of['br','br2']){const e=document.getElementById(id);if(e){e.value=LX.bright;e.oninput=()=>LX.setBright(e.value)}}if(Math.abs(LX.bright-1)>.01&&!LX.postOn&&typeof R!='undefined')LX.setBright(LX.bright)};
 /* ---------- studio lighting for the weapon / camo / item preview renderers ----------
@@ -3134,7 +3157,7 @@ function multi(B,o){const{x,z,w,d,fl=2,fh=3.6,t=.45,c,k='stucco',rc,rk,dr={},wn=
 var EDGE=(a,x0,z0,x1,z1,h,c,k,t=1.2)=>{const hz=Math.abs(x1-x0)>=Math.abs(z1-z0),L=hz?Math.abs(x1-x0):Math.abs(z1-z0),cx=(x0+x1)/2,cz=(z0+z1)/2;a.push([cx,cz,hz?L:t,hz?t:L,h,0,c,k]);a.push([cx,cz,hz?L:t,hz?t:L,14,0,0,'n'])};
 
 /* =============================== BLOCKFORT =============================== */
-MAPS.Blockfort={d:'Medieval castle: keep, gatehouse, barracks, chapel, smithy, stables and a market court',H:40,open:1,sky:0x9ec9ea,gr:0x5f7f48,gt:'grass',bc:0x9a958a,hemi:.9,hemiC:0xf4f8ff,hemiG:0x4a5a3a,sunI:.95,sunC:0xfff4dc,fogF:140,
+MAPS.Blockfort={d:'Medieval castle: keep, gatehouse, barracks, chapel, smithy, stables and a market court',H:40,open:1,sky:0x9ec9ea,gr:0x5f7f48,gt:'grass',bc:0x9a958a,hemi:.91,hemiC:0xc6deff,hemiG:0x61533b,sunI:.98,sunC:0xffe5b1,fogF:140,
  fb:[[-27,5],[26,0]],zn:[[-21,8],[0,-9],[21,9]],tb:[-35,-30,35,30],inside:(x,z)=>Math.abs(x)<32&&Math.abs(z)<27.5,
  lights:[[-24,2.6,17,0xff7a2a,1.5,16],[18,5,-6,0xffc070,.9,18],[-20,5,-12,0xffc070,.9,18],[0,3.6,26,0xffa040,1.0,14],[0,3.6,-26.5,0xffa040,.8,14],[26,4.5,12,0xffd9a0,.8,14]],
  b(){const a=[],v=MAPS.Blockfort._v,B=(x,z,w,d,h,y0,c,k)=>a.push([x,z,w,d,h,y0||0,c,k]),V=(x,z,w,d,h,y0,c,s,t)=>v.push([x,z,w,d,h,y0||0,c,s||'b',t]),rnd=MK.rnd(3),pick=q=>q[rnd()*q.length|0],
@@ -7648,7 +7671,7 @@ function indexRenderOccluders(list,meshes){
   const bounds=mesh.geometry.boundingBox;
   return {mesh,lo:bounds.min.clone().add(mesh.position).toArray(),hi:bounds.max.clone().add(mesh.position).toArray()};
  });
- return {cells,candidates,eye:V(Infinity,Infinity,Infinity),origin:[],faces:[],covered:[]};
+ return {cells,candidates,eye:V(Infinity,Infinity,Infinity),origin:[],faces:[],covered:[],coveredActors:[],actorFrame:-1};
 }
 function coveredBySolidFace(bounds,face,eye){
  const {axis,sign,distance,across,up,box}=face;
@@ -7668,6 +7691,7 @@ function coveredBySolidFace(bounds,face,eye){
 function updateRenderOcclusion(cache,point){
  if(cache.eye.equals(point))return;
  cache.eye.copy(point);cache.covered.length=0;
+ cache.actorFrame=-1;
  const eye=point.toArray(cache.origin),key=Math.floor(point.x/occlusionCell)+','+Math.floor(point.z/occlusionCell);
  const faces=cache.faces;faces.length=0;
  for(const box of cache.cells.get(key)||[]){
@@ -7731,8 +7755,14 @@ function renderWorldColor(scene,camera,view=camera){
  for(const mesh of cache.covered)if(mesh.visible){
   mesh.visible=false;hiddenWorldMeshes.push(mesh);
  }
- if(cache.faces.length)for(const actor of bots)if(actor.m.visible&&actorBehindCover(actor,cache)){
-  actor.m.visible=false;hiddenWorldMeshes.push(actor.m);
+ // The scope and the main camera have the same eye and actor pose this frame.
+ if(cache.actorFrame!==LX.frames){
+  cache.actorFrame=LX.frames;
+  cache.coveredActors.length=0;
+  if(cache.faces.length)for(const actor of bots)if(actor.m.visible&&actorBehindCover(actor,cache))cache.coveredActors.push(actor.m);
+ }
+ for(const mesh of cache.coveredActors)if(mesh.visible){
+  mesh.visible=false;hiddenWorldMeshes.push(mesh);
  }
  try{R.render(scene,camera)}finally{
   for(const mesh of hiddenWorldMeshes)mesh.visible=true;
@@ -7816,7 +7846,9 @@ function batchTerrainSurfaces(batches,root){
  if(!groups.length)return batches;
  const kinds=[...new Map(groups.flat().map(batch=>[batch.kind,batch.mat]))];
  const base=kinds[0][1];
- const matchingSize=t=>t.image?.width===base.map.image.width&&t.image.height===base.map.image.height;
+ const size=base.map.image;
+ if(!size?.width||!size.height)return batches;
+ const matchingSize=t=>t.image?.width===size.width&&t.image.height===size.height;
  if(kinds.some(([,m])=>!matchingSize(m.map)||pbr&&!matchingSize(m.normalMap)))return batches;
  const maps=terrainTextureArray(kinds.map(([,m])=>m.map));
  const normals=pbr?terrainTextureArray(kinds.map(([,m])=>m.normalMap)):null;
@@ -7955,7 +7987,7 @@ function gfxDispose(g){try{releaseTerrainLayers(g);g.traverse(o=>{if(o.isInstanc
  const m=o.material;if(m&&o.userData.mapResources){for(const resource of o.userData.mapResources)resource.dispose();m.dispose()}});}catch(e){}}
 /* build everything visible for a map: ground, sky, merged textured boxes, extras, lights */
 function setArenaLightIntensity(M){
- const pbr=LX.pbr&&gfxQ!=='low';
+ const pbr=LX.pbr&&(gfxQ!=='low'||window.SD_MOD_SESSION);
  hemi.intensity=(M.hemi||.85)*(pbr?.55:1);
  sun.intensity=(M.sunI==null?.7:M.sunI)*(pbr?1.2:1);
 }
@@ -8210,11 +8242,11 @@ function makeMapSky(M,name,refreshEnvironment=false){const W=1024,Hh=512,c=docum
   sil('#20243a',ridge(14,.019,.052,4));
   haze('rgba(145,128,181,A)',44,.4);
  }
- else if(name=='Blockfort'){grad([[0,'#1d57c4'],[.22,'#3f86e2'],[.4,'#78b2ee'],[.5,hz],[1,hz]]);glow(sx,sy,220,[[0,'rgba(255,250,225,1)'],[.06,'rgba(255,244,200,.95)'],[.18,'rgba(255,236,170,.4)'],[1,'rgba(255,230,160,0)']]);
-  for(let i=0;i<20;i++)puff(rnd()*W,hy*(.35+rnd()*.5),150+rnd()*230,60+rnd()*60,.92,'rgba(255,255,255,A)','rgba(150,165,190,A)');
+ else if(name=='Blockfort'){grad([[0,'#1e52b1'],[.22,'#367ed0'],[.4,'#63a6e9'],[.5,hz],[1,hz]]);glow(sx,sy,220,[[0,'rgba(255,250,225,1)'],[.06,'rgba(255,244,200,.95)'],[.18,'rgba(255,236,170,.4)'],[1,'rgba(255,230,160,0)']]);
+  for(let i=0;i<16;i++)puff(rnd()*W,hy*(.31+rnd()*.52),150+rnd()*210,56+rnd()*56,.64,'rgba(255,250,240,A)','rgba(124,148,184,A)');
   sil('#7f98b4',ridge(34,.015,.04,1));sil('#5f7e68',ridge(20,.03,.07,4));for(let i=0;i<60;i++){const x=rnd()*W;g.fillStyle='#44624a';g.beginPath();g.moveTo(x,hy);g.lineTo(x+4,hy-12-rnd()*8);g.lineTo(x+8,hy);g.fill()}
   g.fillStyle='#52586a';for(const x of[130,640]){g.fillRect(x,hy-30,22,30);g.fillRect(x-2,hy-34,26,5);g.beginPath();g.moveTo(x+4,hy-34);g.lineTo(x+11,hy-52);g.lineTo(x+18,hy-34);g.fill();g.fillRect(x+30,hy-24,14,24)}
-  for(let k=0;k<3;k++){const bx=rnd()*W,by=hy*(.4+rnd()*.3);for(let i=0;i<7;i++)bird(bx+i*14+rnd()*8,by+Math.abs(i-3)*5+rnd()*5,5+rnd()*2)}haze('rgba(200,225,240,A)',46,.75)}
+  for(let k=0;k<3;k++){const bx=rnd()*W,by=hy*(.4+rnd()*.3);for(let i=0;i<7;i++)bird(bx+i*14+rnd()*8,by+Math.abs(i-3)*5+rnd()*5,5+rnd()*2)}haze('rgba(200,225,240,A)',38,.48)}
  else if(name=='Pillars'){grad([[0,'#0d5fc7'],[.2,'#2a86de'],[.38,'#7cc0ee'],[.5,hz],[1,hz]]);glow(sx,sy,260,[[0,'rgba(255,255,240,1)'],[.05,'rgba(255,252,225,.95)'],[.2,'rgba(255,246,200,.35)'],[1,'rgba(255,240,190,0)']]);
   for(let i=0;i<16;i++)streak(rnd()*W,hy*(.1+rnd()*.55),280+rnd()*340,10+rnd()*14,.5,'rgba(255,255,255,A)');for(let i=0;i<5;i++)puff(rnd()*W,hy*(.55+rnd()*.25),120+rnd()*120,40,.7,'rgba(255,255,255,A)','rgba(190,205,225,A)');
   g.fillStyle='rgba(255,255,255,.55)';g.beginPath();g.arc((sx+W*.5)%W,hy*.28,13,0,7);g.fill();g.fillStyle='#2a86de';g.beginPath();g.arc((sx+W*.5)%W+6,hy*.28-3,12,0,7);g.fill();

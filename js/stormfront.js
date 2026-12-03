@@ -1429,7 +1429,7 @@ var StormwatchSquad=(()=>{
      emit(d,link.peer);
     },()=>link.close());
     link.on('close',()=>{if(peer!==p||link.replacing)return;emit({type:'lost'},link.peer);fail('The host disconnected.')});
-    link.on('error',()=>{if(peer===p)fail('The squad connection dropped.')});
+    link.on('error',()=>{if(peer===p&&!link.replacing)fail('The squad connection dropped.')});
    }
    p.on('error',error=>{
     if(peer!==p)return;

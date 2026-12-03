@@ -541,7 +541,7 @@ const relayURL=window.SD_ENGINE_MOD?new URL('about:blank'):new URL('sd-relay',do
 let gameRelayAvailable=false;
 const gameRelayReady=window.SD_ENGINE_MOD||window.SD_MOD_SESSION||typeof AbortController!=='function'||typeof fetch!=='function'||relayURL.protocol==='file:'
  ?Promise.resolve():(()=>{
-  const cancel=new AbortController(),timer=setTimeout(()=>cancel.abort(),2500);
+  const cancel=new AbortController(),timer=setTimeout(()=>cancel.abort(),5000);
   return fetch(relayURL,{cache:'no-store',redirect:'error',signal:cancel.signal})
    .then(response=>{gameRelayAvailable=response.status===204&&response.headers.get('X-Spartan-Relay')==='1'})
    .catch(()=>{}).finally(()=>clearTimeout(timer));
@@ -652,10 +652,7 @@ class GameRelayPeer extends RelayEvents{
 }
 function directPeerConfig(){
  return {debug:0,secure:true,referrerPolicy:'no-referrer',config:{
-  iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},
-   {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478',
-    'turn:eu-0.turn.peerjs.com:3478?transport=tcp','turn:us-0.turn.peerjs.com:3478?transport=tcp'],username:'peerjs',credential:'peerjsp'},
-  ],
+  iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}],
   iceTransportPolicy:'all',sdpSemantics:'unified-plan'
  }};
 }
@@ -705,7 +702,7 @@ class RoutedRoomPeer extends RelayEvents{
   }
  }
  get open(){return !this.destroyed&&this.routes.some(route=>route.open)}
- connect(id){return new RoutedRoomLink(this,id)}
+ connect(id,options){return new RoutedRoomLink(this,id,options?.preferRelay===true)}
  reconnect(){
   for(const route of this.routes)if(route.disconnected&&!route.destroyed)try{route.reconnect()}catch{}
  }
@@ -717,9 +714,10 @@ class RoutedRoomPeer extends RelayEvents{
 }
 
 class RoutedRoomLink extends RelayEvents{
- constructor(owner,peer){
+ constructor(owner,peer,preferRelay){
   super();this.owner=owner;this.peer=peer;this.link=null;this.route=null;
   this.closed=false;this.timer=0;this.open=false;this.tried=new Set();this.missing=0;
+  this.preferRelay=preferRelay;
   this.preferredUntil=Date.now()+1000;
   owner.pending=this;queueMicrotask(()=>this.next());
  }
@@ -730,7 +728,7 @@ class RoutedRoomLink extends RelayEvents{
  next(){
   if(this.closed||this.owner.destroyed)return;
   const {routes,lastRoute}=this.owner;
-  const preferred=lastRoute===routes[0]?[routes[1],routes[0]]:routes;
+  const preferred=this.preferRelay||lastRoute===routes[0]?[routes[1],routes[0]]:routes;
   const remaining=preferred.filter(route=>!this.tried.has(route));
   const route=remaining.find(route=>route.open);
   const first=remaining[0];
@@ -756,7 +754,7 @@ class RoutedRoomLink extends RelayEvents{
   this.link=link;
   this.emit('transport');
   const retry=()=>{if(this.link===link&&!this.open)this.retry()};
-  this.timer=setTimeout(retry,5500);
+  this.timer=setTimeout(retry,route===routes[0]?12000:8000);
   link.on('open',()=>{
    if(this.closed||this.link!==link)return;
    clearTimeout(this.timer);this.open=true;this.owner.pending=null;this.owner.lastRoute=route;this.emit('open');
@@ -792,27 +790,45 @@ function createDataPeer(id){
  const relay=new GameRelayPeer(address);
  return direct?new RoutedRoomPeer(address,direct,relay):relay;
 }
-function connectDataPeer(peer,id){
- return peer.connect(id,{reliable:true,serialization:'raw',label:dataChannelLabel});
+function connectDataPeer(peer,id,preferRelay=false){
+ return peer.connect(id,{reliable:true,serialization:'raw',label:dataChannelLabel,preferRelay});
 }
 // An ICE negotiation can stall without emitting an error or a close event.
 // Try a fresh data channel while retaining the same signaling ID and invite.
 function connectRoomPeer(peer,id,attach,retrying,failed){
- let attempts=0;
- function open(){
-  const link=connectDataPeer(peer,id);
-  if(!link){failed();return}
-  const timer=setTimeout(()=>{
-   if(peer.destroyed||link.open)return;
-   link.replacing=true;
-   link.close();
-   if(++attempts<2&&peer.open){retrying(link);open()}else failed();
-  },15000);
-  link.on('open',()=>clearTimeout(timer));
-  link.on('close',()=>clearTimeout(timer));
+ let attempt=0;
+ function start(){
+  if(peer.destroyed)return;
+  const preferRelay=attempt>0;
+  attempt++;
+  let link;
+  try{link=connectDataPeer(peer,id,preferRelay)}catch{}
+  let settled=false,timer;
+  function incomplete(){
+   if(settled||link?.open)return;
+   settled=true;
+   clearTimeout(timer);
+   if(link){
+    link.replacing=true;
+    try{link.close()}catch{}
+   }
+   if(peer.destroyed)return;
+   if(attempt<2&&peer.open){
+    retrying(link);
+    queueMicrotask(start);
+   }else failed();
+  }
+  if(!link){incomplete();return}
+  link.transportPending=true;
+  timer=setTimeout(incomplete,peer instanceof RoutedRoomPeer?26000:14000);
+  link.on('open',()=>{settled=true;link.transportPending=false;clearTimeout(timer)});
+  // Install these before the lobby attaches its close handler so an early
+  // ICE failure can try another transport without tearing down the party.
+  link.on('error',incomplete);
+  link.on('close',incomplete);
   attach(link);
  }
- open();
+ start();
 }
 function encodePeerPacket(data){
  try{
