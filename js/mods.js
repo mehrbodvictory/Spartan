@@ -71,6 +71,9 @@ const conversionFormat = (() => {
   ...v3Schema,title:'Spartan Drill .sdmod v4',allOf:[],anyOf:undefined,dependentRequired:{entry:['files']},
   properties:{
    ...v3Schema.properties,version:{const:4},mode:{enum:['addon','total-conversion']},
+   launch:{type:'object',additionalProperties:false,required:['playlist'],properties:{
+    playlist:{type:'string',pattern:idPattern},hideSelection:{type:'boolean'},buttonLabel:{type:'string',minLength:1,maxLength:32}
+   }},
    ...Object.fromEntries(['license','homepage','thumbnail','engineVersion','modVersion','packageHash'].map(key=>[key,{type:'string'}])),
    ...Object.fromEntries(['permissions','content','conflicts','loadAfter'].map(key=>[key,{type:'array',items:{type:'string'}}])),
    ...Object.fromEntries(['assetOverrides','budget','dependencies','localization','hashes','multiplayer','registry'].map(key=>[key,{type:'object'}])),
@@ -413,6 +416,7 @@ function conversionGuest(){
   const urls=new Map(),resolving=new Set(),encoder=new TextEncoder(),decoder=new TextDecoder();
   let serial=0,storageTail=Promise.resolve();
   port.onmessage=({data})=>{
+   if(data?.event==='open-party'){dispatchEvent(new Event('sd-open-party'));return}
    if(data?.event==='lobby'){
     const previous=lobbyState;
     lobbyState=freeze(data.value);
@@ -435,7 +439,7 @@ function conversionGuest(){
     pending.set(id,{resolve,reject});
     try{port.postMessage({type,value,key,id})}catch(error){pending.delete(id);reject(error)}
    });
-   if(type.startsWith('lobby-'))return send();
+   if(type.startsWith('lobby-')||type==='open-party')return send();
    const result=storageTail.then(send);
    storageTail=result.catch(()=>{});
    return result;
@@ -539,8 +543,9 @@ function conversionGuest(){
   window.__SD_STORAGE=window.localStorage;
   window.__SD_MODE='engine';
   if(engine?.native||pack.overrides?.length)window.__SD_MOD_CONTENT={
-   format:pack.format,version:pack.version,id:pack.id,name:pack.name,weapons:pack.weapons,maps:pack.maps,
-   playlists:pack.playlists,mapPatches:pack.mapPatches,overrides:pack.overrides,files:pack.mapPatches?.length?files:undefined
+   ...Object.fromEntries(['format','version','id','name','weapons','maps','playlists','scripts','launch','mapPatches','overrides']
+    .filter(key=>Object.hasOwn(pack,key)).map(key=>[key,pack[key]])),
+   files:pack.mapPatches?.length?files:undefined
   };
   function classic(code,after){
    const source=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),script=document.createElement('script');
@@ -840,6 +845,20 @@ function conversionGuest(){
   function applyCamo(root,weapon,{slots,id}={}){
    const camo=profile.cosmetics.camoFor(weapon,id);
    if(!camo||!root?.traverse||typeof THREE==='undefined')return 0;
+   const stockMaterial=game?.assets?.camoMaterial(weapon,camo.id);
+   if(stockMaterial){
+    let applied=0;
+    root.traverse(node=>{
+     if(!node.isMesh||!node.geometry?.getAttribute('uv'))return;
+     const paint=material=>{
+      const uv=slots?.[material?.name];
+      if(!material||slots&&(uv!==0&&uv!=='uv'))return material;
+      applied++;return stockMaterial;
+     };
+     node.material=Array.isArray(node.material)?node.material.map(paint):paint(node.material);
+    });
+    return applied;
+   }
    let texture=cachedCamos.get(camo.id);
    if(!texture){
     const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -1049,7 +1068,7 @@ function conversionGuest(){
    assets:Object.freeze({url,readText:path=>{const asset=file(path);return typeof asset==='string'?asset:decoder.decode(bytes(asset))},applyCamo,loadGLTF}),
    animation:Object.freeze({createClip:createAnimationClip,remapClip:remapAnimationClip,humanoidBoneMap,player:animationPlayer,graph:animationGraph}),
    net:Object.freeze({origins:Object.freeze(origins),openSocket,
-    lobby:()=>lobbyState,send:(value,target)=>storage('lobby-send',value,target),
+    lobby:()=>lobbyState,openParty:()=>storage('open-party'),send:(value,target)=>storage('lobby-send',value,target),
     onLobby:callback=>netListen('lobby',callback),onMessage:callback=>netListen('message',callback),
     onMatchStart:callback=>netListen('start',callback),onDisconnect:callback=>netListen('disconnect',callback)}),
    load:()=>storage('load'),save:value=>storage('save',value),clearSave:()=>storage('clear'),
@@ -1151,7 +1170,9 @@ function modLobbyPlayer(snapshot,share){
  if(owned?.operators?.includes(equipped?.operator))cosmetics.operator=equipped.operator;
  if(owned?.emblems?.includes(equipped?.emblem))cosmetics.emblem=equipped.emblem;
  if(owned?.cards?.includes(equipped?.card))cosmetics.card=equipped.card;
- const camo=Object.entries(equipped?.camos||{}).find(([weapon,id])=>owned?.camos?.[weapon]?.some(item=>item.id===id));
+ const loadout=profile?.loadouts?.[0]?.setup;
+ const activeCamos=[...new Set([loadout?.p,loadout?.s,...Object.keys(equipped?.camos||{})].filter(Boolean))];
+ const camo=activeCamos.map(weapon=>[weapon,equipped?.camos?.[weapon]]).find(([weapon,id])=>owned?.camos?.[weapon]?.some(item=>item.id===id));
  if(camo)cosmetics.camo={weapon:camo[0],id:camo[1]};
  return {name:onlineName(profile?.name),cosmetics};
 }
@@ -1230,6 +1251,10 @@ async function createModHost(set,snapshot,party,render){
   state:()=>({role:'host',started,closed,minimum,maximum,canStart:canStart(),notice,
    mods:mods.map(({id,name,version,hash})=>({id,name,version,hash})),
    players:[host,...Array.from(members.values(),({id,name,cosmetics,status})=>({id,name,cosmetics,status}))]}),
+  setAppearance(share){
+   Object.assign(host,modLobbyPlayer(snapshot,share));
+   update();
+  },
   start(){
    if(!canStart())throw Error('Wait until everyone is ready and the lobby has enough players.');
    started=true;notice='Private party match in progress.';party.markStarted();
@@ -1474,7 +1499,7 @@ function bindModLobbyUI(){
    text.textContent=player.name+' · '+player.status;row.append(text);
    roster.append(row);
   }
-  if(state.started&&panel.open)panel.close();
+  if(state.started){trigger.hidden=true;shareRow.hidden=true;if(panel.open)panel.close()}
  }
  function updateContent(mods,cached,replacements,notice,accept,cancel){
   failed=false;show();banner(notice);offer.replaceChildren();actions.replaceChildren();
@@ -1510,6 +1535,7 @@ function bindModLobbyUI(){
    try{
     current=await createModHost(set,snapshot,party,render);
     modLobby=current;current.bridge=modLobbyBridge;
+    shareRow.hidden=false;share.checked=false;share.onchange=()=>current.setAppearance(share.checked);
     const names=document.createElement('p');
     names.textContent=set.map(pack=>pack.name+' '+(pack.modVersion||'1.0.0')).join(' · ');offer.append(names);
     banner('Waiting for every party member to be ready.');modLobbyPublish(current);party.announce();
@@ -1564,14 +1590,110 @@ function bindModBudget(){
  return caps;
 }
 
+function receivePartyFrame(port,details){
+ const events=new RelayEvents(),links=new Map();
+ function endpoint(id){
+  const ownEvents=new RelayEvents(),link={
+   peer:id,open:true,
+   on(name,fn){ownEvents.on(name,fn);return link},
+   send(raw){if(link.open)port.postMessage({action:'send',id,raw})},
+   close(){if(link.open){port.postMessage({action:'close',id});dispatch('close')}}
+  };
+  function dispatch(action,raw){
+   if(!link.open)return;
+   if(action==='close'){link.open=false;links.delete(id)}
+   ownEvents.emit(action,raw);
+  }
+  links.set(id,{link,dispatch});
+  return link;
+ }
+ port.onmessage=({data})=>{
+  if(data.action==='connection'){events.emit('connection',endpoint(data.id));return}
+  if(data.action==='error'&&data.id===undefined){events.emit('error');return}
+  links.get(data.id)?.dispatch(data.action,data.raw);
+ };
+ const peer={
+  on(name,fn){events.on(name,fn);return peer},
+  connect(){const link=endpoint('host');port.postMessage({action:'connect'});return link},
+  destroy(){port.postMessage({action:'destroy'})}
+ };
+ return {...details,peer,markStarted:()=>port.postMessage({action:'started'}),
+  announce:()=>port.postMessage({action:'announce'}),leave:message=>port.postMessage({action:'leave',message})};
+}
+
+function sendPartyFrame(session,details){
+ const frame=session.frame,origin=location.protocol==='file:'?'null':location.origin;
+ function listen(event){
+  if(event.source!==frame.contentWindow||event.origin!==origin||event.data?.type!=='sd-party-mod-ready'||
+     partyModLaunch!==session)return;
+  window.removeEventListener('message',listen);
+  const {peer,...metadata}=details,{markStarted,announce,leave,...data}=metadata;
+  const {port1,port2}=new MessageChannel(),links=new Map();
+  let serial=0;
+  const attach=(link,id)=>{
+   links.set(id,link);
+   for(const action of ['open','data','close','error'])link.on(action,raw=>{
+    if(action==='close')links.delete(id);
+    port1.postMessage({action,id,raw:action==='data'?raw:undefined});
+   });
+  };
+  session.releaseFrameBridge=()=>port1.close();
+  peer.on('connection',link=>{
+   const id=String(++serial);
+   port1.postMessage({action:'connection',id});attach(link,id);
+  });
+  port1.onmessage=({data:value})=>{
+   if(partyModLaunch!==session||!value)return;
+   if(value.action==='connect'&&!session.host&&!links.has('host'))attach(peer.connect(),'host');
+   else if(value.action==='send'&&typeof value.raw==='string'&&value.raw.length<=48000)links.get(value.id)?.send(value.raw);
+   else if(value.action==='close')links.get(value.id)?.close();
+   else if(value.action==='destroy')peer.destroy();
+   else if(value.action==='started'&&session.host)markStarted();
+   else if(value.action==='announce'&&session.host)announce();
+   else if(value.action==='leave')leave(typeof value.message==='string'?value.message.slice(0,300):undefined);
+  };
+  frame.contentWindow.postMessage({type:'sd-party-mod-start',details:data},origin==='null'?'*':origin,[port2]);
+ }
+ window.addEventListener('message',listen);
+ session.releaseFrameBridge=()=>window.removeEventListener('message',listen);
+}
+
 async function openConversion(options={}){
  const status=document.querySelector('#conversion-status');
  const frame=document.querySelector('#conversion-frame');
  try{
   const hash=location.hash.slice(1),params=new URLSearchParams(location.search);
+  const local=hash==='local';
+  if(local&&parent===window)throw Error('This mod session has ended.');
+  if(local&&!options.set){
+   const origin=location.protocol==='file:'?'null':location.origin;
+   const receive=event=>{
+    if(event.source!==parent||event.origin!==origin||event.data?.type!=='sd-local-mod-start')return;
+    removeEventListener('message',receive);
+    openConversion(event.data);
+   };
+   addEventListener('message',receive);
+   parent.postMessage({type:'sd-local-mod-ready'},origin==='null'?'*':origin);
+   return;
+  }
   let {party,snapshot}=options;
-  if(hash==='party'&&!party&&parent!==window)party=parent.SDPartyMods?.get(window);
-  if(hash==='party'&&!party)throw Error('This party match has ended.');
+  if(hash==='party'&&!party){
+   if(parent===window)throw Error('This party match has ended.');
+   if(location.protocol!=='file:'){
+    try{party=parent.SDPartyMods?.get(window)}catch{}
+   }
+   if(!party){
+    const origin=location.protocol==='file:'?'null':location.origin;
+    const receive=event=>{
+     if(event.source!==parent||event.origin!==origin||event.data?.type!=='sd-party-mod-start'||event.ports.length!==1)return;
+     removeEventListener('message',receive);
+     openConversion({party:receivePartyFrame(event.ports[0],event.data.details)});
+    };
+    addEventListener('message',receive);
+    parent.postMessage({type:'sd-party-mod-ready'},origin==='null'?'*':origin);
+    return;
+   }
+  }
   if(party&&!snapshot)snapshot=structuredClone(party.snapshot);
   if(!snapshot)try{
    const ticket=JSON.parse(sessionStorage.getItem(modProfileKey)||'null');
@@ -1599,6 +1721,7 @@ async function openConversion(options={}){
   if(hasStormfront)StormfrontData.applyPacks([pack]);
   const stormfront=params.get('stormfront')==='1'&&hasStormfront||hasStormfront&&
    !pack.entry&&!conversionFormat.includesEngine(pack)&&!conversionFormat.hasNative(pack);
+  if(pack.launch&&(stormfront||pack.entry||pack.engine?.page))throw Error('launch needs the stock Spartan Drill page.');
   const engine=pack.version<4&&pack.entry&&!conversionFormat.hasEngine(pack)&&!stormfront?null:await prepareEngine(pack,status,stormfront);
   const budgetCaps=pack.version>=4?bindModBudget():{};
   const origins=conversionFormat.connections(pack.version===4?modPackages.declaredOrigins(pack):pack.connections);
@@ -1611,6 +1734,7 @@ async function openConversion(options={}){
    "connect-src "+["blob:","data:",...origins].join(' '),"base-uri 'none'","form-action 'none'"
   ].join('; ');
   document.title=pack.name+' · Spartan Drill Mods';
+  document.querySelector('#conversion-bar').hidden=!params.has('modDebug');
   document.querySelector('#conversion-name').textContent=set.map(item=>item.name).join(' + ');
   document.querySelector('#conversion-warning').textContent=warnings.join(' ');
   document.querySelector('#conversion-permissions').textContent=permissions.join(' · ');
@@ -1618,11 +1742,19 @@ async function openConversion(options={}){
   const exit=document.querySelector('#conversion-exit');
   const leave=()=>{
    if(party)party.leave();
+   else if(local)parent.postMessage({type:'sd-local-mod-exit'},location.protocol==='file:'?'*':location.origin);
    else location.assign(exit.href);
   };
+  exit.onclick=event=>{event.preventDefault();leave()};
+  const partyButton=document.querySelector('#conversion-party');
+  const canOpenParty=local&&stored.multiplayer?.supported===true;
+  const openParty=()=>{
+   modLobbyBridge?.('open-party');
+   parent.postMessage({type:'sd-local-mod-party'},location.protocol==='file:'?'*':location.origin);
+  };
+  partyButton.hidden=!canOpenParty;
+  partyButton.onclick=openParty;
   if(party){
-   exit.textContent='Back to Party';
-   exit.onclick=event=>{event.preventDefault();leave()};
    if(party.host&&!options.set)bindModLobbyUI().host(set,snapshot,party);
   }
   function ready(event){
@@ -1650,6 +1782,11 @@ async function openConversion(options={}){
      return;
     }
     if(type==='exit'){leave();return}
+    if(type==='open-party'){
+     if(canOpenParty)openParty();
+     channel.port1.postMessage({id:request,value:canOpenParty});
+     return;
+    }
     if(type==='stormfront'&&hasStormfront&&!stormfront){
      const url=new URL(location.href);url.searchParams.set('stormfront','1');location.replace(url);return;
     }
@@ -1701,7 +1838,7 @@ const modPlaylists=new Map();
 let activeMod=null,modLobbyLoadout=null;
 const modModeKey=id=>'mod-mode:'+id;
 const modKit = (() => {
- const bases = ['Slayer','Team Deathmatch','Capture the Flag','Domination','Hardpoint','Kill Confirmed','Time Attack','Survival','Zombies','One in the Chamber','Gun Game','Objective Course'];
+ const bases = ['Vehicle Arena','Scripted','Slayer','Team Deathmatch','Capture the Flag','Domination','Hardpoint','Kill Confirmed','Time Attack','Survival','Zombies','One in the Chamber','Gun Game','Objective Course'];
  const surfaces = ['brick','stucco','plank','concrete','asphalt','grass','shingle','tile','metal','sand','rust','cobble','glass','glow'];
  const weaponBases = ['AR','SMG','BR','SG','MG','MP','VA','BP','KTS','RD','HC','AN','OH','SW','LT','PD','MVR','TRB','TUR','VMP','CT','CY','SN','RG','RL','TEA'];
  const id = {type:'string',pattern:'^[a-z][a-z0-9-]{0,31}$'};
@@ -1724,6 +1861,12 @@ const modKit = (() => {
  const asset=text(160),patchAt=tuple(num(-512,512),num(-512,512));
  const region={at:patchAt,radius:num(.1,512)};
  const mapTexture={file:asset,tileSize:num(.08,120),roughness:num(0,1),metalness:num(0,1)};
+ const vehicleStats=obj({
+  size:tuple(num(.5,12),num(.5,12),num(.5,12)),topSpeed:num(1,80),acceleration:num(1,80),
+  reverseSpeed:num(1,35),steering:num(.1,8),traction:num(.15,20),brake:num(1,80),
+  mass:num(.1,20),restitution:num(0,1),knockback:num(0,3),radius:num(.25,6)
+ });
+ const modifierStats=obj(Object.fromEntries(Object.entries(vehicleStats.properties).filter(([key])=>key!=='size')));
  const schema = {
   $schema:'https://json-schema.org/draft/2020-12/schema',title:'Spartan Drill .sdmod v1',
   ...obj({
@@ -1740,6 +1883,11 @@ const modKit = (() => {
    maps:arr(obj({
     ...named,kind:choice('arena','zombies'),halfSize:int(14,96),sky:color,ground:color,wall:color,
     surface:choice(...surfaces.slice(0,-2)),night:{type:'boolean'},
+    lighting:obj({sunColor:color,ambientColor:color,sunIntensity:num(0,8),ambientIntensity:num(0,8),
+     fogNear:num(0,250),fogFar:num(1,500),fogColor:color}),
+    platform:obj({halfSize:tuple(num(5,75),num(5,75)),drop:num(8,60),depth:num(.5,10)},['halfSize','drop']),
+    ramps:arr(obj({at,size:tuple(num(1,40),num(2,60)),rise:num(.2,12),
+     risesToward:choice('north','south','east','west'),color},['at','size','rise','risesToward','color']),0,32),
     boxes:arr(obj(prop,['at','size','color']),0,340),
     props:arr(obj({...prop,shape:choice('box','cylinder','sphere','cone')},['at','size','color']),0,220),
     lights:arr(obj({at,height:num(.5,30),color,intensity:num(.1,5),radius:num(2,36)},['at','height','color','intensity','radius']),0,8),
@@ -1764,6 +1912,12 @@ const modKit = (() => {
    },['map']),0,24),
    playlists:arr(obj({
     ...named,base:choice(...bases),map:text(60),primary:weapon,secondary:weapon,
+    vehicle:obj({body:choice('kart','sports-car','truck','bike'),color,camoFrom:choice('primary','secondary'),stats:vehicleStats}),
+    rounds:obj({
+     maps:arr(text(60),1,8),modifiers:arr(obj({name:text(60),description:text(120),stats:modifierStats},['name','stats']),1,16),
+     requireKnockOff:{type:'boolean'},readySeconds:num(0,30),betweenSeconds:num(.25,30),roundSeconds:int(5,3600)
+    }),
+    scriptMode:id,
     botWeapons:arr(weapon,1,16),weaponLadder:arr(weapon,1,32),bots:int(0,12),scoreLimit:int(1,999),timeSeconds:int(5,3600),
     waveLimit:int(1,100),health:int(1,500),shield:int(0,300),startPoints:int(0,50000),
     infiniteAmmo:{type:'boolean'},
@@ -1830,7 +1984,7 @@ const modKit = (() => {
    fail(path,'expected '+rule.type+' from '+rule.minimum+' to '+rule.maximum);
   }
  }
- function validate(pack){
+ function validateStructure(pack){
   if([2,3,4].includes(pack?.version)){
    for(const key of conversionFormat.sections){
     if(hasOwn(pack,key))check(pack[key],schema.properties[key],'mod.'+key);
@@ -1840,6 +1994,12 @@ const modKit = (() => {
    check(pack,schema,'mod');
    if(!pack.playlists.length)fail('mod.playlists','version 1 needs at least one playlist');
   }
+  if(pack.launch){
+   const launchRule=conversionFormat.authorSchema(schema).properties.launch;
+   check(pack.launch,{...launchRule,properties:{...launchRule.properties,playlist:id,buttonLabel:text(32)}},'mod.launch');
+   if(!pack.playlists?.some(playlist=>playlist.id===pack.launch.playlist&&playlist.base!=='Zombies'))
+    fail('mod.launch.playlist','choose an arena playlist defined by the pack');
+  }
   const sections = {};
   for(const group of ['weapons','maps','playlists']){
    sections[group]=new Map();
@@ -1848,11 +2008,31 @@ const modKit = (() => {
     sections[group].set(item.id,item);
    });
   }
+  return sections;
+ }
+ function validate(pack){
+  const sections=validateStructure(pack);
   function checkWeapon(value,path){
    if(value.startsWith('@')? !sections.weapons.has(value.slice(1)): !weaponBases.includes(value))fail(path,'unknown weapon '+value);
   }
   for(const map of sections.maps.values()){
    const path='maps.'+map.id;
+   if(map.lighting&&(map.lighting.fogNear??30)>=(map.lighting.fogFar??110))
+    fail(path+'.lighting','fogFar must be greater than fogNear');
+   for(const ramp of map.ramps||[]){
+    const [x,z]=ramp.at,[width,length]=ramp.size,eastWest=['east','west'].includes(ramp.risesToward);
+    if(pack.version!==4||map.kind!=='arena'||ramp.rise/ramp.size[1]>.55)
+     fail(path+'.ramps','ramps need a v4 arena and a rise no steeper than 0.55 metres per metre');
+    const bounds=map.platform?.halfSize??[map.halfSize,map.halfSize];
+    if(Math.abs(x)+(eastWest?length:width)/2>bounds[0]||Math.abs(z)+(eastWest?width:length)/2>bounds[1])
+     fail(path+'.ramps','keep the full ramp inside the arena floor');
+   }
+   if(map.platform&&(pack.version!==4||map.kind!=='arena'||map.platform.halfSize.some(n=>n>map.halfSize-4)))
+    fail(path+'.platform','requires a v4 arena and at least four metres beyond each edge');
+   for(const [x,z] of map.platform?map.spawns||[]:[]){
+    const [hx,hz]=map.platform.halfSize;
+    if(Math.abs(x)>hx-2||Math.abs(z)>hz-2)fail(path+'.spawns','spawn at least two metres inside the platform');
+   }
    const checkPoint=(point,field,margin=1)=>{
     if(point.some(v=>Math.abs(v)>map.halfSize-margin))fail(path+'.'+field,'position is outside the map');
    };
@@ -1891,6 +2071,26 @@ const modKit = (() => {
    const key=currentMapName(game.map),custom=key.startsWith('@'),map=custom?sections.maps.get(key.slice(1)):hasOwn(MAPS,key)&&MAPS[key];
    if(!map)fail(path+'.map','unknown map '+game.map);
    if((custom?map.kind==='zombies':!!map.zm)!==zombies)fail(path+'.map','map kind must match the game mode');
+   if(game.base==='Vehicle Arena'){
+    if(pack.version!==4||!custom||!map.platform||!map.spawns||map.spawns.length<2)
+     fail(path,'Vehicle Arena requires a v4 arena with a platform and at least two spawns');
+    if(game.rounds){
+     if(game.timeSeconds!==undefined)fail(path+'.timeSeconds','use rounds.roundSeconds for a round timer');
+     const rotation=game.rounds.maps||[game.map];
+     if(new Set(rotation).size!==rotation.length)fail(path+'.rounds.maps','use distinct platform maps');
+     for(const id of rotation){
+      const entry=id.startsWith('@')&&sections.maps.get(id.slice(1));
+      if(!entry?.platform||entry.kind!=='arena'||entry.spawns?.length<2||!entry.spawns)
+       fail(path+'.rounds.maps','each entry needs a native arena platform and at least two spawns');
+     }
+    }
+    if(['primary','secondary','botWeapons','weaponLadder','health','shield','infiniteAmmo'].some(key=>hasOwn(game,key)))
+     fail(path,'Vehicle Arena uses vehicles and the equipped profile for appearance');
+   }else if(game.vehicle||game.rounds)fail(path,'vehicle and rounds require Vehicle Arena');
+   if(game.base==='Scripted'){
+    if(pack.version!==4||!game.scriptMode||!pack.scripts?.length)fail(path,'Scripted requires a v4 scriptMode and top-level scripts');
+    if(game.timeSeconds!==undefined)fail(path+'.timeSeconds','use the scripted mode tick to control timing');
+   }else if(game.scriptMode)fail(path+'.scriptMode','use with Scripted');
    if(game.waveLimit!==undefined&&!zombies&&game.base!=='Survival')fail(path+'.waveLimit','use with Survival or Zombies');
    if(game.scoreLimit!==undefined&&(zombies||['Survival','One in the Chamber','Time Attack','Gun Game','Objective Course'].includes(game.base)))fail(path+'.scoreLimit','use with a score-based mode');
    if(game.startPoints!==undefined&&!zombies)fail(path+'.startPoints','use with Zombies');
@@ -1932,7 +2132,7 @@ const modKit = (() => {
   }
   return pack;
  }
- return {schema,example,validate};
+ return {schema,example,validate,validateStructure};
 })();
 
 function modWeaponKey(id){
@@ -2010,6 +2210,52 @@ function modPaintMapCards(root){
   else card.style.removeProperty('--map-shot');
  }
 }
+function modArenaRamp(def){
+ const [x,z]=def.at,[width,length]=def.size,half=length*.5,side=width*.5;
+ const [fx,fz]={north:[0,-1],south:[0,1],east:[1,0],west:[-1,0]}[def.risesToward];
+ const at=(u,t,y)=>V(x+fz*u+fx*t,y,z-fx*u+fz*t);
+ const a=at(-side,-half,0),b=at(side,-half,0),c=at(side,half,0),d=at(-side,half,0);
+ const e=at(-side,half,def.rise),f=at(side,half,def.rise);
+ const faces=[[a,b,f],[a,f,e],[a,e,d],[b,c,f],[d,e,f],[d,f,c]];
+ return {
+  def,faces,
+  height(px,pz){
+   const dx=px-x,dz=pz-z,t=dx*fx+dz*fz;
+   if(Math.abs(dx*fz-dz*fx)>side+.0001||Math.abs(t)>half+.0001)return 0;
+   return def.rise*cl((t+half)/length,0,1);
+  }
+ };
+}
+function attachModRamps(map,definitions){
+ const ramps=definitions.map(modArenaRamp),baseHeight=map.groundHeight||(()=>0),baseRay=map.groundRay;
+ const surface=(x,z)=>ramps.reduce((highest,ramp)=>Math.max(highest,ramp.height(x,z)),0);
+ map.rampHeight=surface;
+ map.navGround=true;
+ map.groundHeight=(x,z)=>Math.max(baseHeight(x,z),surface(x,z)||-Infinity);
+ map.groundRay=(origin,direction,limit)=>{
+  const floor=direction.y<0?-origin.y/direction.y:Infinity;
+  let distance=baseRay?baseRay(origin,direction,limit):floor>=0?Math.min(limit,floor):limit;
+  const ray=new THREE.Ray(origin,direction),hit=new THREE.Vector3();
+  for(const ramp of ramps)for(const [a,b,c] of ramp.faces){
+   if(ray.intersectTriangle(a,b,c,false,hit))distance=Math.min(distance,origin.distanceTo(hit));
+  }
+  return distance;
+ };
+ const post=map.post;
+ map.post=group=>{
+  post?.call(map,group);
+  for(const {def,faces} of ramps){
+   const geometry=new THREE.BufferGeometry();
+   geometry.setAttribute('position',new THREE.Float32BufferAttribute(faces.flatMap(face=>face.flatMap(point=>point.toArray())),3));
+   geometry.computeVertexNormals();
+   const material=new THREE.MeshStandardMaterial({color:modColor(def.color),roughness:.77,metalness:.19,side:THREE.DoubleSide});
+   const mesh=new THREE.Mesh(geometry,material);
+   mesh.castShadow=mesh.receiveShadow=true;
+   mesh.userData.mapResources=[];
+   group.add(mesh);
+  }
+ };
+}
 function installModMaps(maps){
  const shapes={box:'b',cylinder:'c',sphere:'s',cone:'k'};
  const pieces = part => {
@@ -2027,6 +2273,25 @@ function installModMaps(maps){
    lights:(def.lights||[]).map(light=>[light.at[0],light.height,light.at[1],modColor(light.color),light.intensity,light.radius]),
    b(){this._v=props;return boxes}
   };
+  if(def.lighting){
+   const L=def.lighting;
+   Object.assign(map,{sunC:L.sunColor===undefined?undefined:modColor(L.sunColor),
+    hemiC:L.ambientColor===undefined?undefined:modColor(L.ambientColor),
+    fogN:L.fogNear,fogF:L.fogFar,fogColor:L.fogColor===undefined?undefined:modColor(L.fogColor),
+    sunI:L.sunIntensity??map.sunI,hemi:L.ambientIntensity??map.hemi});
+  }
+  if(def.platform){
+   const {halfSize:[x,z],drop,depth=4}=def.platform;
+   Object.assign(map,{modPlatform:def.platform,groundLevel:-drop,groundSpan:def.halfSize*6,
+    groundHeight:(px,pz)=>Math.abs(px)<=x&&Math.abs(pz)<=z?0:-drop,
+    groundRay:(origin,dir,limit)=>{
+     const distance=dir.y<0?(-drop-origin.y)/dir.y:Infinity;
+     if(distance<0||distance>=limit)return limit;
+     const extent=def.halfSize*3;
+     return Math.abs(origin.x+dir.x*distance)<=extent&&Math.abs(origin.z+dir.z*distance)<=extent?distance:limit;
+    }});
+   boxes.unshift([0,0,x*2,z*2,0,-Math.min(depth,drop),map.bc,def.surface||'concrete']);
+  }
   if(def.kind==='zombies'){
    Object.assign(map,{zm:1,nf:0,day:!def.night,ps:def.spawns[0],
     post(group){
@@ -2041,6 +2306,7 @@ function installModMaps(maps){
     mc:(def.stations||[]).map(station=>({x:station.at[0],z:station.at[1],t:station.kind,f:(station.facing||'N').toLowerCase(),k:modWeaponKey(station.weapon),c:station.cost??(station.kind==='wall'?1000:500)}))
    });
   }
+  if(def.ramps?.length)attachModRamps(map,def.ramps);
   MAPS['@'+def.id]=map;
  }
 }
@@ -2233,7 +2499,12 @@ function modInstall(pack){
    modeLabels[key]=game.name;
   }
  }
- $('#go').textContent='Play local';
+ if(pack.launch){
+  const key=modModeKey(pack.launch.playlist);
+  Object.assign(sel,{mode:key,rm:0});modSelectMode(key);
+  document.body.classList.toggle('mod-fixed-playlist',!!pack.launch.hideSelection);
+ }
+ $('#go').textContent=pack.launch?.buttonLabel||'Play local';
  $('#hmp .home-mode > span').textContent='Local arena matches with bots';
  $('#hz .home-mode > span').textContent='Solo survival';
  $('#mod-zops').hidden=zombies.options.length<2;
@@ -2249,6 +2520,7 @@ if(window.SD_MOD_SESSION){
   const key=selected==='Zombies'?$('#mod-zplaylist').value:selected;
   modRules=practiceSession?{}:modPlaylists.get(key)||{};
   const rules=modRules;
+  if(['Vehicle Arena','Scripted'].includes(rules.base))sel.map=rules.map;
   if(rules.base&&!practiceSession)sel.mode=rules.objectives?'Slayer':rules.base;
   const pool=rules.botWeapons?.map(modWeaponKey)||[...defaultBots,...(activeMod?.weapons||[]).map(weapon=>'mod:'+weapon.id)];
   BOTGUNS.splice(0,BOTGUNS.length,...pool);
@@ -2311,21 +2583,59 @@ function modProfileSnapshot(){
  };
  return {profile,stockSettings};
 }
-function enableInstalledMod(pack){
- const launch=new URL('conversion.html',location.href);
- launch.hash=pack.id;
- sessionStorage.setItem(modProfileKey,JSON.stringify({id:pack.id,snapshot:modProfileSnapshot()}));
- location.assign(launch);
+let localModSession=null,selectedPartyMod=null,partyModLaunch=null,partyModOpening=false;
+async function enableInstalledMod(pack){
+ const stored=await modDatabase.read(pack.id);
+ if(!stored)throw Error('This mod is no longer installed.');
+ if(stored.version>1)conversionFormat.validate(stored);
+ const set=stored.version===4?await modPackages.order(stored,modDatabase.read,conversionFormat.validate):[stored];
+ if(net||netOn||run||localModSession||partyModLaunch)throw Error('Return to the menus before enabling a mod.');
+ const frame=document.createElement('iframe'),snapshot=modProfileSnapshot(),panel=$('#mods-panel');
+ const origin=location.protocol==='file:'?'null':location.origin;
+ frame.className='party-mod-frame';frame.title=pack.name;
+ frame.allow='gamepad *; autoplay *';frame.src='conversion.html#local';
+ const session={frame,pack:stored,close(showLibrary){
+  if(localModSession!==session)return;
+  localModSession=null;
+  frame.remove();removeEventListener('message',receive);
+  if(!partyModLaunch){
+   document.body.classList.remove('party-mod-active');
+   $('#home').inert=false;$('#menu').inert=false;
+  }
+  if(showLibrary){
+   if(!panel.open)panel.showModal();
+   $('#mods-browse').focus();
+  }
+ }};
+ let delivered=false;
+ const receive=event=>{
+  if(event.source!==frame.contentWindow||event.origin!==origin||localModSession!==session)return;
+  if(event.data?.type==='sd-local-mod-ready'&&!delivered){
+   delivered=true;
+   frame.contentWindow.postMessage({type:'sd-local-mod-start',set,snapshot},origin==='null'?'*':origin);
+  }else if(event.data?.type==='sd-local-mod-exit')session.close(true);
+  else if(event.data?.type==='sd-local-mod-party'&&stored.multiplayer?.supported&&!partyModLaunch){
+   partyStatus(partyActive&&isHost?'Invite your party, then start '+stored.name+'.':null);
+   openGameParty();
+  }
+ };
+ localModSession=session;
+ addEventListener('message',receive);
+ panel.close();document.exitPointerLock?.();
+ document.body.classList.add('party-mod-active');
+ $('#home').inert=true;$('#menu').inert=true;
+ document.body.append(frame);
 }
-let selectedPartyMod=null,partyModLaunch=null,partyModOpening=false;
-function modPartyLabel(){return partyActive&&isHost?selectedPartyMod?.name:''}
+function activePartyMod(){return localModSession?.pack?.multiplayer?.supported?localModSession.pack:selectedPartyMod}
+function modPartyLabel(){return partyActive&&isHost?activePartyMod()?.name:''}
 function modPartyLinks(){
  return conns.filter(link=>link.vf&&link.open&&!link.blocked&&Object.hasOwn(names,link.peer));
 }
 function modPartyMounted(){return !!partyModLaunch}
 function modPartyButton(){
  const button=$('#party-private-match');
- if(button)button.textContent=modPartyLabel()?'Start private match':'Private match';
+ if(button)button.textContent=modPartyLabel()?'Start '+modPartyLabel():'Private match';
+ if(localModSession?.pack?.multiplayer?.supported)$('#party-choose-mod').hidden=true;
 }
 function modPartyExit(message='',notify=true){
  const session=partyModLaunch;
@@ -2337,10 +2647,14 @@ function modPartyExit(message='',notify=true){
   for(const link of session.members.values())sendMatchPacket(link,{t:'party-mod-link',match:session.id,action:'close'});
  }
  session.peer.end();
+ session.releaseFrameBridge?.();
  session.frame.remove();
  delete window.SDPartyMods;
- document.body.classList.remove('party-mod-active');
- $('#home').inert=false;$('#menu').inert=false;
+ if(localModSession)localModSession.frame.style.display='';
+ else{
+  document.body.classList.remove('party-mod-active');
+  $('#home').inert=false;$('#menu').inert=false;
+ }
  if(partyActive){partyStatus(message||'Party ready for another match.');openGameParty()}
 }
 function modPartyConnectionLost(connection){
@@ -2357,7 +2671,7 @@ function modPartyReset(){
 function modPartyOpen({id,members,set,host,expected}){
  const frame=document.createElement('iframe');
  frame.className='party-mod-frame';frame.title='Private mod match';
- frame.allow='gamepad; autoplay';frame.src='conversion.html#party';
+ frame.allow='gamepad *; autoplay *';frame.src='conversion.html#party';
  const session={id,members,host,expected,set,frame,announced:false,snapshot:modProfileSnapshot()};
  const channels=new Map();
  const emitters=new RelayEvents();
@@ -2397,19 +2711,17 @@ function modPartyOpen({id,members,set,host,expected}){
  };
  session.peer=peer;
  partyModLaunch=session;
- window.SDPartyMods={
-  get(source){
-   if(source!==frame.contentWindow||partyModLaunch!==session)return null;
-   return {host,expected,peer,set,snapshot:session.snapshot,markStarted(){session.started=true},
-    announce(){
-     if(!host||session.announced||partyModLaunch!==session)return;
-     session.announced=true;
-     for(const connection of members.values())sendMatchPacket(connection,{t:'party-mod-launch',match:id,expected});
-    },
-    leave(message){if(partyModLaunch===session)modPartyExit(message)}
-   };
-  }
+ const details={host,expected,peer,set,snapshot:session.snapshot,markStarted(){session.started=true},
+  announce(){
+   if(!host||session.announced||partyModLaunch!==session)return;
+   session.announced=true;
+   for(const connection of members.values())sendMatchPacket(connection,{t:'party-mod-launch',match:id,expected});
+  },
+  leave(message){if(partyModLaunch===session)modPartyExit(message)}
  };
+ window.SDPartyMods={get(source){return source===frame.contentWindow&&partyModLaunch===session?details:null}};
+ sendPartyFrame(session,details);
+ if(localModSession)localModSession.frame.style.display='none';
  for(const dialog of [$('#game-party'),$('#mods-panel')])if(dialog.open)dialog.close();
  document.exitPointerLock?.();
  document.body.classList.add('party-mod-active');
@@ -2419,13 +2731,13 @@ function modPartyOpen({id,members,set,host,expected}){
 async function startPartyMod(){
  if(!modPartyLabel()||!privatePartyReady()||partyModOpening||partyModLaunch||run||netOn)return false;
  partyModOpening=true;
- const token=selectedPartyMod;
+ const token=activePartyMod();
  try{
   const raw=await modDatabase.read(token.id);
   if(!raw?.multiplayer?.supported)throw Error('This mod does not support private multiplayer.');
   const set=await modPackages.order(raw,modDatabase.read,conversionFormat.validate);
   const links=modPartyLinks(),expected=links.length+1;
-  if(!partyActive||!isHost||selectedPartyMod!==token||netOn||run)return false;
+  if(!partyActive||!isHost||activePartyMod()!==token||netOn||run)return false;
   if(expected<(raw.multiplayer.minPlayers??1)||expected>(raw.multiplayer.maxPlayers??16))
    throw Error('This mod supports '+(raw.multiplayer.minPlayers??1)+'–'+(raw.multiplayer.maxPlayers??16)+' players.');
   if(!links.length)throw Error('Invite at least one player to the party.');
@@ -2468,17 +2780,23 @@ function modAuthorPrompt(){
   stormfrontCatalogues:'StormfrontData.content in js/stormfront-data.js contains the live hero, enemy, weapon, trap, mission and zone catalogues.'
  };
  const manifest={
-  format:'spartan-drill-mod',version:4,id:'practice-briefing',name:'Practice Briefing',
-  mode:'total-conversion',entry:'ui/index.html',permissions:['profile:read'],
-  engine:{bootstrap:'manual',adapter:false,order:[]},scripts:['scripts/main.js'],
-  files:{
-   'ui/index.html':'<!doctype html><title>Practice Briefing</title><canvas id="arena"></canvas><script>SpartanMod.engine.runModules()</script>',
-   'scripts/main.js':"export function onLoad(mod) { document.title = 'Practice Briefing · ' + mod.profile.name; }"
-  }
+  format:'spartan-drill-mod',version:4,id:'arena-example',name:'Arena Example',mode:'addon',
+  maps:[{id:'cliff',name:'Cliff',kind:'arena',halfSize:40,platform:{halfSize:[18,16],drop:24},
+   ground:'#546d79',wall:'#535a65',surface:'concrete',boxes:[],spawns:[[-10,0],[10,0],[0,-10],[0,10]],
+   lighting:{sunColor:'#ffdcaa',ambientColor:'#a8c7ee',fogNear:28,fogFar:110}}],
+  playlists:[{id:'ring-out',name:'Ring-out',base:'Vehicle Arena',map:'@cliff',bots:3,scoreLimit:5,
+   vehicle:{body:'kart',camoFrom:'primary',stats:{topSpeed:23,knockback:1.55}}}]
  };
  return [
   'Make one installable Spartan Drill .sdmod v4 pack for the idea I give you. Return a downloadable .sdmod or the exact contents if you can only write text. Enable it from Mods. Never make changes to the stock installation.',
-  'Choose the smallest working implementation. Combine native JSON, open registry definitions, raw source edits and ES modules in any v4 pack. Use a custom entry for a new renderer, menu, UI, input or loop. A conversion can reuse a stock map or renderer and replace the rest. Leave out stock playlists, HUD or pause UI if the idea calls for it. The game UI can be fully replaced in a mod session.',
+  'Use a v4 addon on the shipped Spartan Drill page for anything that should retain the game. Omit entry, engine.page and engine.order. Use the stock renderer, lighting, maps, assets, controller input and progression-safe profile view. A custom HTML entry is for projects explicitly asking for a separate game or renderer. Add-ons can replace the complete in-game UI with module-built DOM and packaged CSS.',
+  'CUSTOM MODES. Choose Vehicle Arena for ring-outs or Scripted for your own stock-engine game rules. A Scripted playlist points at a scriptMode ID. In the ES module onLoad(mod), use mod.game.modes.register(id,{onStart(context),onTick(dt,context),onEnd(context)}). The engine gives this playlist its own rule tick and retains the stock world, input, camera and characters. Use modes.setObjective(text), modes.end(result), modes.launch(playlistId) and modes.returnToMenu(). Spawn any bots you want through game.bots. Scripted private modes can listen to the party and implement their own replication.',
+  'VEHICLE ARENA. A native v4 map with platform:{halfSize:[halfWidth,halfDepth],drop,depth?} and two or more spawns is enough. The deck is at y=0 and uses stock lighting, materials and collision geometry. Use playlist.vehicle:{body:"kart"|"sports-car"|"truck"|"bike",color?,camoFrom:"primary"|"secondary",stats:{size,topSpeed,acceleration,reverseSpeed,steering,traction,brake,mass,restitution,knockback,radius}}. All fields are optional. bots controls solo drivers, scoreLimit sets ring-outs to win and timeSeconds sets the time limit. Native Vehicle Arena uses the existing party with host-authoritative input, collisions, positions, scores and results. Set multiplayer.supported and generate hashes for private play.',
+  'NATIVE ROUND SERIES. For Vehicle Arena, add rounds:{maps:["@first","@second"],readySeconds:2,betweenSeconds:2,requireKnockOff:true,modifiers:[{name:"Turbo",stats:{topSpeed:32}}]}. Without requireKnockOff, the last survivor earns the round. Use rounds.roundSeconds for an optional timer; a timeout or a simultaneous elimination awards no point. The engine rotates maps and modifiers, handles spectator cameras, and replicates rounds in private parties. scoreLimit is round wins in this mode. Observe game.modes.currentRound(), game.events.onRoundStart and onRoundEnd. These APIs are additive to the original continuous ring-out mode.',
+  'WORLD INTERACTION. Native arena maps accept ramps:[{at:[x,z],size:[width,length],rise:height,risesToward:"north",color:"#667788"}]. Ramps are solid for the stock movement and terrain-ray systems. Use game.world.addZone(center,size,{types:["player","vehicle"],once:false,onEnter,onLeave}) for checkpoints, goals and hazards; zones sample entity positions each tick. Zone events carry zone, name and entity. world.castRay(origin,direction,maxDistance) returns a terrain/collider hit point and distance, or null. world.listMaps() lists stock and pack maps. A Scripted playlist can use world.changeMap(id,{keepObjects:true}) to retain scripted world objects and colliders. Players move to a new spawn and bots reset. onMapChange supplies previous and map. modes.setScoreboard([{id:"player",name:"Player",score:5}]) supplies a custom score table.',
+  'PARTY ENTRY. Private-party-enabled packs can open the trusted Party lobby from the mod shell or call mod.net.openParty() from their own UI. The base game supplies party discovery, package approval and transfer. Scripted modes still define which gameplay state they replicate and use the party transport to send it.',
+  'STOCK UI. launch:{playlist:"playlist-id",hideSelection:true,buttonLabel:"Play"} optionally fixes the arena playlist and hides both stock selectors. In scripts, game.ui.getSurface(id) returns the native home, menu, hud, pause or results root. game.ui.mountSurface(id,element,{replace:true}) hides native controls and displays your own DOM on that surface. It returns an unmount function. Leave the native nodes mounted so the game can update them. Use ui.loadStyle(path), ui.goHome(), ui.openMenu(panel), ui.resume() and game.modes.launch(id)/returnToMenu() to connect custom interactions. Exit mod belongs to the host shell.',
+  'STOCK MODELS AND LIGHTING. game.assets.createOperator() makes the equipped operator; createOperator(id) makes a named stock model. game.assets.createWeapon(id) applies the equipped weapon finish. camoMaterial(weaponId,camoId?) returns the actual owned stock material, including animated finishes. Those stock geometries and materials are shared. Render stock models or your own Three.js/GLTF objects using game.world.addObject3D(object,[x,y,z]); despawn detaches them and caller-owned resources stay with the caller. Use entities.setVisual(actorId,object,{offset}), player.setVisual(object,{offset}) or vehicles.setDriverModel(vehicleId,object,[x,y,z]) for custom character appearances. Null clears the override. Player replacement is visible in a third-person or custom camera. Define map.lighting:{sunColor,ambientColor,sunIntensity,ambientIntensity,fogColor,fogNear,fogFar} or change it at runtime with world.setMapSettings (use ambient for ambient intensity). Map lights and world.addLight use the stock renderer.',
   'All source changes are local to the mod session. The active stock progression is paused. Copy the player’s allowed look, loadout and settings from profile or use the mod’s own. Award custom progress to a mod save only. Do not expose private profile fields or implement stock networking.',
   'PACKAGING. v4 accepts JSON or a stored/deflated ZIP renamed .sdmod. ZIP: manifest.json at root, no files property, with accompanying files at exact paths. JSON: files maps paths to strings or {base64,type}. Use separate binary entries for large assets. Limit: 512 MiB of packaged data and 512 MiB uncompressed by default. Paths are case-sensitive, relative and use forward slashes. content lists JSON paths or one-level globs such as content/*.json. Each file contains named sections: weapons, maps, playlists, mapPatches, stormfront, registry or overrides. {$ref:"content/rifle.json"} replaces that entire value. All content resolves before use.',
   'SOURCE ACCESS. Read the same installed build before writing raw patches. Virtual files are '+[...engineFiles,...engineAdapter].join(', ')+'. If you can read the game folder, use the file with the same name, or extract the matching /* @sd-source PATH */ block from a combined file. Virtual paths by physical file: '+JSON.stringify(engineSourceGroups)+'. conversion.html contains the two adapter sources and the gzip+Base64 sd-engine-source snapshot (a JSON map of exact virtual paths to contents). When you lack these files, ask for the relevant source excerpt before writing an exact patch. Never invent a patch anchor.',
@@ -2492,13 +2810,13 @@ function modAuthorPrompt(){
   'BUDGETS. v4 tracks WebGL draw calls, submitted triangles and standard texture uploads across the mod page, plus Web Audio PCM buffers and animation-frame callback time. The trusted Performance panel lets players set lower caps. Explicit draw limits skip excess submissions. Explicit texture and PCM caps reject allocations, and entity caps apply to the stock world adapter. Timing reports are advisory. SpartanMod.performance.stats() and lastFrame() return counters. Worker or WebGPU rendering, media-element memory and script time outside animation-frame callbacks require author-side accounting.',
   'PROFILE. SpartanMod.profile has name, emblem, levelBadge {level,prestige,master}, settings, cosmetics.owned(), cosmetics.equipped(), cosmetics.camoFor(weaponId, optionalCamoId), cosmetics.skinFor(characterId), loadouts.list(), loadouts.get("Active"), unlocked.weapons(), unlocked.attachments(), and unlocked.perks(). Loadouts return {name,setup:{p,s,pa,sa,pk,g}}. Camos return {id,color,style,animated}. SpartanMod.assets.applyCamo(threeObject,stockWeaponId,{slots:{MaterialName:0},id}) applies a compatible owned camo to UV0. Leaves meshes without UVs and unselected materials alone. For a custom shader, read the descriptor and supply your own animation. await SpartanMod.importProfile(["loadouts"]) requires the declared profile:import permission and confirmation. Snapshot objects are frozen. The stock save never exists in the frame.',
   'MODULE API. Top-level scripts are ES modules loaded in list order; export onLoad(mod) and optionally onUnload(mod). Inside the stock engine use SpartanMod.hooks.before(name,fn), after(name,fn), or replace(name,(next,...args)=>...). after receives (result,...args); each registration returns an unsubscribe function. Hooks v1 names: world.startGame, world.endGame, world.buildWeapon, world.buildOperator, systems.damagePlayer, systems.throwEquipment, interface.showPause. Stock convenience game namespaces are documented below. Use raw source when the adapter doesn’t cover a behavior.',
-  'SAVE AND NETWORK. await SpartanMod.load(), save(value), clearSave() use the existing save for this ID. SpartanMod.storage.mod and .player provide separate load/save/clear; .match(id) scopes by match. Await writes before leaving. Optional connections and network: permissions declare allowed HTTPS/WSS origins (HTTP/WS only on loopback). SpartanMod.net.openSocket(url) requires an allowed WebSocket origin. Servers must allow Origin: null. Set multiplayer.supported:true and hashes and packageHash on the root pack and its dependencies for private party matches. The party leader selects the mod and starts a private match through Party. The existing party carries the mod transfer, consent, hash checks and ready states. Register SpartanMod.net.onMatchStart(lobby=>...) and onMessage(({from,value})=>...). A guest uses net.send(value) to reach the host. The host uses net.send(value) to broadcast or net.send(value,playerId) for one player. net.lobby() returns the current roster; onLobby and onDisconnect observe updates. Implement gameplay synchronization and reconnect policy in the mod. The party stays the only source of players. Only the trusted lobby shares opted-in display names and equipped cosmetic IDs. Stock matchmaking and stock rooms are unavailable. SHA-256 is lowercase hex; hash each file’s exact UTF-8 or binary bytes. packageHash hashes compact UTF-8 JSON [manifestWithoutFilesHashesOrPackageHash, [[path,"text" or MIME,sha256],...]], recursively sorted manifest object keys and rows sorted by path.',
-  'STOCK GAME API. Coordinates are [x,y,z]. Register callbacks with game.events.onStart, onTick, onRender, onPlayerSpawn, onPlayerDeath, onBotSpawn, onDamage, onKeyDown, onKeyUp or onMatchEnd. Most mutations need an active match. Rules: scoreLimit 1–100000, speed .05–10, damageMultiplier/playerDamageMultiplier/botDamageMultiplier/vehicleDamageMultiplier 0–20. World map keys: skyColor, fogColor, fogNear, fogFar, ambient. Entity types: bot, zombie, object/model/prop, collider, light, vehicle. Entity accessors: get/set Position, Velocity, Health, Team, Model; list(filter), get(id), spawn(type,position,options), despawn, setMaxHealth. Convenience models: box, sphere, cylinder, cone, OBJ. Vehicles: registerVehicle(definition), spawn(type,position,options), enter, exit, get, list, types, getSeat, damage, remove. Shipped vehicle IDs: sports-car, truck, bike. Bots: list, spawn, remove, setEnabled/isEnabled, setCount/getCount, setBehaviour, setWeapons. Player: get/getPosition, teleport, get/setHealth, setMaxHealth, get/setWeapons, equipWeapon, get/setCamera, getInput. World: add/remove Collider, Model, Light, Prop, get/setGravity, get/setTimeOfDay, get/setMapSettings, getMap, isAreaClear, groundHeight. UI: keybinds, addMenu, addKeybind, addHudButton, addPauseMenuEntry, showToast. Read js/mod-game.js at the indexed lines for their options, argument shapes and defaults.',
+  'SAVE AND NETWORK. await SpartanMod.load(), save(value), clearSave() use the existing save for this ID. SpartanMod.storage.mod and .player provide separate load/save/clear; .match(id) scopes by match. Await writes before leaving. Optional connections and network: permissions declare allowed HTTPS/WSS origins (HTTP/WS only on loopback). SpartanMod.net.openSocket(url) requires an allowed WebSocket origin. Servers must allow Origin: null. Set multiplayer.supported:true and hashes and packageHash on the root pack and its dependencies for private party matches. The party leader selects the mod and starts a private match through Party. The existing party carries the mod transfer, consent, hash checks and ready states. Register SpartanMod.net.onMatchStart(lobby=>...) and onMessage(({from,value})=>...). A guest uses net.send(value) to reach the host. The host uses net.send(value) to broadcast or net.send(value,playerId) for one player. net.lobby() returns the current roster; onLobby and onDisconnect observe updates. Implement gameplay synchronization for your Scripted modes. Vehicle Arena provides it. The party stays the only source of players. Only the trusted lobby shares opted-in display names and equipped cosmetic IDs. Stock matchmaking and stock rooms are unavailable. SHA-256 is lowercase hex; hash each file’s exact UTF-8 or binary bytes. packageHash hashes compact UTF-8 JSON [manifestWithoutFilesHashesOrPackageHash, [[path,"text" or MIME,sha256],...]], recursively sorted manifest object keys and rows sorted by path.',
+  'STOCK GAME API. Coordinates are [x,y,z]. Register callbacks with game.events.onStart, onTick, onRender, onPlayerSpawn, onPlayerDeath, onBotSpawn, onDamage, onVehicleCollision, onKeyDown, onKeyUp or onMatchEnd. Most mutations need an active match. Rules: scoreLimit 1–100000, speed .05–10, damageMultiplier/playerDamageMultiplier/botDamageMultiplier/vehicleDamageMultiplier 0–20. World map keys: skyColor, fogColor, fogNear, fogFar, ambient, ambientColor, sunIntensity, sunColor. Entity types: bot, zombie, object/model/prop, collider, light, vehicle. Entity accessors: get/set Position, Velocity, Health, Team, Model; list(filter), get(id), spawn(type,position,options), despawn, setMaxHealth. Convenience models: box, sphere, cylinder, cone, OBJ. Vehicles: registerVehicle(definition), spawn(type,position,options), enter, exit, get, list, types, getSeat, damage, remove, setInput(id,{throttle,steering,brake}). registerVehicle accepts body:"kart" and bumper:true for momentum transfer; stats supports seats, size, health, topSpeed, acceleration, reverseSpeed, steering, traction, brake, crashDamage, mass, restitution, knockback and radius. Collision events supply a, b, source, target, speed and impulse. Shipped vehicle IDs: sports-car, truck, bike. Bots: list, spawn, remove, setEnabled/isEnabled, setCount/getCount, setBehaviour, setWeapons. Player: get/getPosition, teleport, get/setHealth, setMaxHealth, get/setWeapons, equipWeapon, get/setCamera, getInput. World: add/remove Collider, Model, Light, Prop, get/setGravity, get/setTimeOfDay, get/setMapSettings, getMap, isAreaClear, groundHeight. UI: keybinds, addMenu, addKeybind, addHudButton, addPauseMenuEntry, showToast. Read js/mod-game.js at the indexed lines for their options, argument shapes and defaults.',
   'BUILD REFERENCE. Lines are relative to each virtual file. '+JSON.stringify(modSourceReference,null,1),
   'CURRENT STOCK VALUES\n'+JSON.stringify(catalogue,null,1),
   'PACKAGE AND NATIVE CONTENT SCHEMA\n'+JSON.stringify(schema,null,1),
   'TYPESCRIPT DECLARATIONS\n'+modPackages.types,
-  'MINIMAL MANUAL ENTRY JSON\n'+JSON.stringify(manifest,null,2)
+  'NATIVE ADD-ON JSON EXAMPLE\n'+JSON.stringify(manifest,null,2)
  ].join('\n\n');
 }
 async function modLibraryUI(){
@@ -2602,7 +2920,7 @@ async function modLibraryUI(){
   }
   if(net||netOn){note('Leave your online match before enabling a mod.');return}
   try{
-   enableInstalledMod(pack);
+   await enableInstalledMod(pack);
   }catch(error){note('Could not enable this mod. '+error.message)}
  }
  $('#mods-browse').onclick=()=>input.click();
@@ -2622,7 +2940,8 @@ async function modLibraryUI(){
 
 if(!window.SD_ENGINE_MOD&&!document.querySelector('#conversion-frame')){
  window.SDPartyModRouter={label:modPartyLabel,mounted:modPartyMounted,start:startPartyMod,exit:modPartyExit,
-  receive:receivePartyMod,reset:modPartyReset,lost:modPartyConnectionLost,button:modPartyButton};
+  receive:receivePartyMod,reset:modPartyReset,lost:modPartyConnectionLost,button:modPartyButton,
+  beforeStockMatch:()=>localModSession?.close(false)};
 }
 
 addEventListener('sd-ready',async()=>{
@@ -2649,7 +2968,10 @@ addEventListener('sd-ready',async()=>{
    return;
   }
  }
- if(window.SD_ENGINE_MOD)modInstallHooks();else await modLibraryUI();
+ if(window.SD_ENGINE_MOD){
+  modInstallHooks();
+  sdGameRuntime?.bindVehicleParty();
+ }else await modLibraryUI();
 });
 
 

@@ -1939,7 +1939,9 @@ gf.scale.set(.32,.32,1);gf.renderOrder=110;gf.visible=false;gun.add(gf);viewRig.
 var sdGameRuntime;
 var bobP=0,landD=0,cRoll=0,wasOn=1,selKeep=null,relT=0,mapG,bx=[],H=30,bots=[],fx=[],grs=[],wp=[],cur=0,rel=0,nf=0,P={},yaw=0,pitch=0,kick=0,fr=1,AA=1,sens=1,run=0,paused=0,over=0,mode,t0=0,kills=0,deaths=0,shots=0,hits=0,wave=0,tl=90,gc=0,dmA=0,hmT=0,lastHit=0,tg=null;
 var key={},CONE=.06;var trig=0,fresh=0;
-function combatTrigger(){return trig||key.Fire||key.FireTap}
+function combatTrigger(){return trig||key.Fire||key.TouchFire||key.FireTap}
+function jumpHeld(){return key.Space||key.TouchJump}
+function interactHeld(){return key.KeyF||key.TouchUse}
 var ac;function beep(f,d,ty,v){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=ty||'square';o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(f/2,ac.currentTime+d);g.gain.setValueAtTime((v||.05)*vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(PlayerAudio.output(ac));o.start();o.stop(ac.currentTime+d)}catch(e){}}
 function eff(k,at){
  const attachments=fittedAttachments(k,at),w={...W[k],ad:1,streakDamage:1,k,attachments};
@@ -1951,7 +1953,7 @@ function eff(k,at){
 function hitPts(b){if(b.isKey)return jupiterKeyHitPoints(b);if(b.practice)return[V(b.x,1.72,b.z),V(b.x,1.02,b.z),.18,.39];if(b.zquestBoss)return zQuestHitPoints(b);if(b.vaultPose)return lockboxVaultHitPts(b);const pc=b.pc||0,psl=b.psl||0,pp=b.pp||0,y=b.y||0,ry=b.ry==null?0:b.ry,fx=Math.sin(ry),fz=Math.cos(ry),sc=b.big?1.35:1;/* brutes are modelled 1.35x larger, so their head sits higher and their body is wider */
  const sh=(1-pp),hy=y+((1.75-.34*pc-.62*psl)*sh+.34*pp)*sc,by=y+((.95-.26*pc-.42*psl)*sh+.26*pp)*sc,hf=.8*pp*sc;
  return[V(b.x+fx*hf,hy,b.z+fz*hf),V(b.x,by,b.z),.3*sc,(.65-.3*pp-.08*pc)*sc]}
-function buildMap(){if(sel.map===DERBY)prepareArenaCrowd();resetImpactMarks();sdGameRuntime?.clearWorld();if(mapG){S.remove(mapG);if(typeof gfxDispose=='function')gfxDispose(mapG)}const M=MAPS[sel.map];H=M.H;mapG=new THREE.Group();mapG.matrixAutoUpdate=false;S.add(mapG);S.background=new THREE.Color(M.sky);S.fog=new THREE.Fog(M.sky,M.fogN??30,M.fogF||(M.open?170:110));bx=[];
+function buildMap(){if(sel.map===DERBY)prepareArenaCrowd();resetImpactMarks();sdGameRuntime?.clearWorld();if(mapG){S.remove(mapG);if(typeof gfxDispose=='function')gfxDispose(mapG)}const M=MAPS[sel.map];H=M.H;mapG=new THREE.Group();mapG.matrixAutoUpdate=false;S.add(mapG);S.background=new THREE.Color(M.sky);S.fog=new THREE.Fog(M.fogColor??M.sky,M.fogN??30,M.fogF||(M.open?170:110));bx=[];
  M._v=[];const list=M.b();for(const [x,z,w,d,h,y0=0,,_k] of list)bx.push({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,h,y0,pl:_k=='n'?1:0});
  gfxMap(M,list);if(M.post)M.post(mapG)}
 /* Keep movement candidates in map order, and prune long rays with a hierarchy of bounds. */
@@ -1999,6 +2001,15 @@ function collisionBranch(boxes){
 }
 function mv(o,dx,dz,r){
  const arena=mode==='Zombies'&&zq?.main?.fight&&zQuestInArena(o.x,o.z);
+ const ramp=MAPS[sel.map].rampHeight;
+ if(ramp&&(dx||dz)){
+  const limit=(o.y||0)+.4;
+  if(ramp(o.x+dx,o.z+dz)>limit){
+   if(dx&&ramp(o.x+dx,o.z)<=limit)dz=0;
+   else if(dz&&ramp(o.x,o.z+dz)<=limit)dx=0;
+   else dx=dz=0;
+  }
+ }
  o.x+=dx;o.z+=dz;
  indexCollisions();
  let key=collisionKey(o.x,o.z),cell=collisionCells.get(key)||emptyCollisionCell,last=-1;
@@ -2039,7 +2050,7 @@ function castBranch(node,o,d,t){
  t=castBranch(node.left,o,d,t);
  return castBranch(node.right,o,d,t);
 }
-function castW(o,d,max){const map=MAPS[sel.map];let t=map.groundRay?map.groundRay(o,d,max):d.y<0?Math.min(max,-o.y/d.y):max;indexCollisions();if(collisionTree)t=castBranch(collisionTree,o,d,t);return map.boardRay?map.boardRay(o,d,t):t}
+function castW(o,d,max){const map=MAPS[sel.map];let t=map.groundRay?map.groundRay(o,d,max):d.y<0&&o.y>=0?Math.min(max,-o.y/d.y):max;indexCollisions();if(collisionTree)t=castBranch(collisionTree,o,d,t);return map.boardRay?map.boardRay(o,d,t):t}
 // One bounded draw batch for wall and ground impacts across sustained fire.
 var impactBatch,impactCursor=0;
 function resetImpactMarks(){impactCursor=0;if(impactBatch){impactBatch.count=0;impactBatch.visible=false}}
@@ -2179,8 +2190,8 @@ function awardTeamAssists(victim,finisher,victimName){
 }
 function takeDmg(b,d,source=P){if(sdGameRuntime){d=sdGameRuntime.damage(b,d,source,source===P?srcK||null:source?.wk??null);if(d<=0)return}if(!b.net)noteTeamDamage(supportId(b),supportId(source),d);b.lh=t0;if(b.sh>0){const a=Math.min(b.sh,d);b.sh-=a;d-=a}b.hp-=d}
 function hitBot(b,d,head){if(breachCombatLocked())return;if(b.practice)return practiceHit(b,d,head);takeDmg(b,d);hits++;juiceHit(b,d,head);if(b.net){netSend(b.hb?{t:'bh',i:b.i,d,head:!!head}:{t:'hit',to:b.id,d,head:!!head});return}$('#hm').className='on'+(head?' hd':'');hmT=.12;beep(head?900:600,.05,'square',.04);if(b.hp<=0){awardTeamAssists(supportId(b),supportId(P),b.nm);b.al=0;b.dc=(b.dc||0)+1;bodyFall(b);b.rt=2.5;kills++;ts[pTeam()]=(ts[pTeam()]||0)+1;announce(b,P,head);juiceKill(b,head);featKill(b,head);if(L.pk.includes('Scavenger')){for(const w of wp)w.res=Math.min(w.res+Math.ceil(w.m*.4),w.m*(w.rs==null?4:w.rs))}}}
-function hurt(d,b){if(breachCombatLocked())return;if(mode==='Zombies'&&jupiterProtected(zMe()))return;if(P.sp>t0)d*=.15;if(P.dead)return;if(sdGameRuntime){d=sdGameRuntime.damagePlayer(d,b);if(d<=0)return}lastBot=b||null;if(b){dirInd(b);if(!lastAtk)noteTeamDamage(supportId(P),supportId(b),d);}lastHit=t0;dmA=.6;shake=Math.max(shake,.3);if(P.sh>0){const a=Math.min(P.sh,d);P.sh-=a;d-=a}P.hp-=d;beep(120,.1,'sawtooth',.06);if(P.hp<=0)die()}
-function die(){P.dead=1;deaths++;ks=0;q.length=0;if(mode!='Zombies')startDeath();const by=lastAtk||(lastBot&&!lastBot.net?'b'+lastBot.i:'');awardTeamAssists(supportId(P),by,hname());botScoreOnMe();if(netOn&&mode!=='Zombies'){if(isHost&&mode!='Private'&&lastAtk)credit(lastAtk);netSend({t:'dead',v:myId,by,head:lastAttackHead})}lastAtk='';P.rt=2.5;if(mode=='Survival'&&!netOn)setTimeout(()=>endGame('You were eliminated'),2600);if(mode=='Zombies')zDown();sdGameRuntime?.playerDeath()}
+function hurt(d,b){if(breachCombatLocked())return;if(mode==='Zombies'&&(zReviveProtected()||jupiterProtected(zMe())))return;if(P.sp>t0)d*=.15;if(P.dead)return;if(sdGameRuntime){d=sdGameRuntime.damagePlayer(d,b);if(d<=0)return}lastBot=b||null;if(b){dirInd(b);if(!lastAtk)noteTeamDamage(supportId(P),supportId(b),d);}lastHit=t0;dmA=.6;shake=Math.max(shake,.3);if(P.sh>0){const a=Math.min(P.sh,d);P.sh-=a;d-=a}P.hp-=d;beep(120,.1,'sawtooth',.06);if(P.hp<=0)die()}
+function die(){P.dead=1;clearTouchContacts();deaths++;ks=0;q.length=0;if(mode!='Zombies')startDeath();const by=lastAtk||(lastBot&&!lastBot.net?'b'+lastBot.i:'');awardTeamAssists(supportId(P),by,hname());botScoreOnMe();if(netOn&&mode!=='Zombies'){if(isHost&&mode!='Private'&&lastAtk)credit(lastAtk);netSend({t:'dead',v:myId,by,head:lastAttackHead})}lastAtk='';P.rt=2.5;if(mode=='Survival'&&!netOn)setTimeout(()=>endGame('You were eliminated'),2600);if(mode=='Zombies')zDown();sdGameRuntime?.playerDeath()}
 function respawn(){endDeath();ctlReset(true);const[x,z]=practiceSession?practiceMap.ps:spawnPt(20,pTeam(),P);P.x=x;P.z=z;P.y=gnd({x,y:0,z});P.on=1;P.vy=P.mx=P.mz=P.wvx=P.wvz=P.jb=P.coy=P.jh=P.jv=P.wj=P.wcd=P.mcd=P.spr=P.sprG=0;P.mt=null;P.hp=P.mhp;P.dead=0;P.sh=P.msh;for(const w of wp){w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs)}rel=0;sdGameRuntime?.playerSpawn()}
 
 /* ===================== weapons.js ===================== */
@@ -2282,6 +2293,7 @@ function shoot(){const w=cw();if(w.k==='LO'){skFireGuided(w);return}src=W[w.k].n
   }
   if(!tea&&!w.ex&&!vehicle&&wall<limit&&tw>=wall&&(!voxelHits||!voxelRay(o,d,wall)))markSurface(o,d,wall);
   const hitRange=Math.min(tw,limit);
+  if(i===0&&mode==='Zombies'&&zq?.train&&!zCli()&&hitRange>=wall-.002)lonTrainImpact(zMe(),o.clone().addScaledVector(d,wall));
   if(i===0&&netOn&&(w.k!=='TEA'||teaNet()))netShot(w.k,o,d,tea?wall:hitRange,hand);
   if(w.ex)boom(o.clone().addScaledVector(d,Math.max(0,hitRange-.3)),{...w.ex,streakDamage:w.streakDamage});
   if(w.k==='TEA'){
@@ -2347,7 +2359,7 @@ function boom(p,g){if(g.w=='TEA'&&mode=='Zombies'&&!g.zs)g=Object.assign({},g,{d
  }
  for(const b of bots){if(!b.al||ally(b))continue;const D=Math.hypot(b.x-p.x,(b.y||0)+1-p.y,b.z-p.z);if(D<g.R)hitBot(b,g.d*(1-D/g.R),0)}
  const D=Math.hypot(P.x-p.x,P.y+1-p.y,P.z-p.z);if(D<g.R*.8&&!g.own)hurt(g.d*.4*(1-D/g.R))}
-function throwG(){return typeof eqUse=='function'?eqUse(0):throwG0()}
+function throwG(){if(sdGameRuntime?.drivingOnly())return;return typeof eqUse=='function'?eqUse(0):throwG0()}
 function throwG0(){const lg=LG();if(!lg||gc<=0||P.dead)return;if(lg=='Claymore'){clayPlace();return}gc--;const d=aimDir(),m=new THREE.Mesh(sg,new THREE.MeshLambertMaterial({color:lg=='Frag'?0x4a7a3a:lg=='Semtex'?0xd8661c:lg=='Smoke'?0x8a8f96:0x62e0f0}));m.scale.setScalar(.13);if(lg=='Semtex'){const led=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({color:0xff2200}));led.scale.setScalar(.35);led.position.y=.9;m.add(led);m.userData.led=led;beep(900,.08,'square',.05)}S.add(m);grs.push({m,p:C.position.clone(),v:d.multiplyScalar(15).add(V(0,3,0)),t:GR[lg].fuse,g:GR[lg],bt:0,spin:Math.random()*6})}
 
 /* ===================== game.js ===================== */
@@ -2366,11 +2378,12 @@ function startGame(){lastAimTime=-1;teamDamage.clear();teamAssists.clear();sdGam
  BHS.hot.length=0;
  P={x:0,y:0,z:0,vy:0,hp:50,mhp:50,sh:50,msh:50+(PK('Overshield')?50:0),dead:0,on:1};P.sh=P.msh;
  equipLifeWeapons();startBreach();
- const[x,z]=(practiceSession||mode=='Zombies')&&MAPS[sel.map].ps?MAPS[sel.map].ps:spawnPt(0,pTeam(),P);P.x=x;P.z=z;P.y=gnd({x,y:0,z});yaw=breachActive()?(pTeam()==='A'?-Math.PI/2:Math.PI/2):0;pitch=kick=0;
+ const[x,z]=(practiceSession||mode=='Zombies')&&MAPS[sel.map].ps?MAPS[sel.map].ps:spawnPt(0,pTeam(),P);P.x=x;P.z=z;P.y=gnd({x,y:sel.map==='London'&&mode==='Zombies'?lonFloor(x,z):0,z});yaw=breachActive()?(pTeam()==='A'?-Math.PI/2:Math.PI/2):0;pitch=kick=0;
  setupBots();zStart();prepareMultiplayerHud();
  if(window.SD_MOD_SESSION)modInitializePlayer();
  $('#menu').style.display=$('#end').style.display='none';$('#hud').style.display='block';over=0;paused=0;run=1;juiceReset();featReset();endDeath();gun.visible=true;if(typeof finStop=='function')finStop();lockPtr()}
 function modeTick(dt){if(breachActive())return breachTick(dt);if(practiceSession)return practiceTick(dt);if(mode=='Private')return privTick();if(netOn&&!isHost){setObjectiveText(obText);if(mode=='Zombies')zcTick(dt);if(mode=='Kill Confirmed')kcTick(dt);return}
+ if(sdGameRuntime?.modeTick(dt))return;
  if(window.SD_MOD_SESSION){if(modTimeTick())return;if(modRules.objectives)return modObjectiveTick(dt)}
  if(mode=='Zombies')return zomTick(dt);
  if(mode=='One in the Chamber')return oiTick(dt);
@@ -2540,12 +2553,12 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  if(P.dead){P.rt-=dt;if(P.rt<=0&&mode!='Survival'&&mode!='Zombies'&&!breachActive())respawn()}
  else if(sdGameRuntime?.drive()){trig=0;fresh=0;key.Fire=key.FireTap=0}
  else if(breachCombatLocked()||zQuestCutActive()||jovianInputBlocked()){trig=0;fresh=0;key.Fire=key.FireTap=0;P.mx=P.mz=P.vy=0}
- else{const mi=moveCalc(dt),f=mi.f,s=mi.s,spt=mi.spt;phys(dt,f,s,mi.spd*(PK('Marathon')?1.15:1)*zsm()*(sdGameRuntime?.speed()??1));P.spr=(P.spr||0)+((spt?1:0)-(P.spr||0))*Math.min(1,dt*8);
+ else{const reviveMove=zReviveApproach(dt),mi=reviveMove||moveCalc(dt),f=mi.f,s=mi.s,spt=mi.spt;phys(dt,f,s,mi.spd*(PK('Marathon')?1.15:1)*zsm()*(sdGameRuntime?.speed()??1));P.spr=(P.spr||0)+((spt?1:0)-(P.spr||0))*Math.min(1,dt*8);
   tg=findT();lastAimTime=t0;fr=(tg?Math.max(.4,1-.4*AA):1)*(1+(aimOptions.ads/100-1)*ST.ads);
   const w=cw(),mp=multiplayerMovement();
   if(mp&&spt&&!rng())ST.fireReadyAt=t0+(w.pel>1?.16:usesPistolGrip(w,w.k)?.10:.135);
   if(window.SD_MOD_SESSION&&modRules.infiniteAmmo){if(w.mag<=0)w.mag=w.m;w.res=w.m*Math.max(1,w.rs??4)}
-  const firing=combatTrigger();
+  const firing=!reviveMove&&combatTrigger();
   if(rel>0)tickReload(dt,spt||firing&&fresh);
   if(rel<=0){
    if(((firing&&((w.au&&!ST.fm[w.k])||fresh))||(BST.n>0&&w.burst))&&t0>=nf&&w.mag>0&&(!spt||rng())&&(!mp||rng()||t0>=(ST.fireReadyAt||0))){shoot();fresh=0}
@@ -2562,7 +2575,7 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  gun.rotation.z+=.025*sway-.035*viewMotion.side*(1-ST.ads)-carry*(.24+.048*step);
  gun.rotation.y+=.018*sway+carry*(.27+.033*sway);
  featTick(dt);applyHoldPose(dt);key.FireTap=0;clearViewNearPlane();settleOpticEye();fpUpdate(dt);updBots(dt);
- for(const b of bots){if(mode!=='Zombies'&&!b.practice)updatePlayerNameplate(b);if(b.al)animBot(b,dt)}
+ for(const b of bots){if(!b.practice&&(mode!=='Zombies'||b.net&&!b.hb&&!b.zom))updatePlayerNameplate(b);if(b.al)animBot(b,dt)}
  fallTick(dt);gfxTick(dt);modeTick(dt);
  for(let i=grs.length-1;i>=0;i--){const g=grs[i];g.t-=dt;
   if(g.g.stk){const rate=g.stuck?Math.max(.07,.32*g.t/g.g.fuse):.2;g.bt-=dt;if(g.bt<=0){g.bt=rate;g.blk=!g.blk;if(g.blk&&g.stuck)beep(1900-g.t*180,.03,'square',.03)}const led=g.m.userData.led;if(led)led.material.color.setHex(g.blk?0xffe0a0:0xff2200);g.m.scale.setScalar(.13*(1+(g.blk?.12:0)))
@@ -2606,6 +2619,7 @@ function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroAc
  const weapon=cw(),tea=weapon?.k==='TEA';
  const ammoLevel=weapon&&!P.dead?Math.round(cl(weapon.mag/Math.max(1,weapon.m),0,1)*100):0;
  if(ammoLevel!==hudAmmoLevel){hudAmmoLevel=ammoLevel;hudCartridges.style.width=ammoLevel+'%'}
+ if(sdGameRuntime?.drivingOnly())return;
  if(P.dead||!weapon){
   hudSet(hudMagazine,'');
   hudSet(hudReserve,'');
@@ -2670,9 +2684,9 @@ function gameFrame(draw){
  if(document.body.classList.contains('sf-embedded')){if(typeof netOn!=='undefined'&&netOn)netTick(dt);return}
  if(hsT>0){hsT-=dt;dt*=hsK;if(hsT<=0)hsK=1}
  if(typeof inputTick==='function')inputTick(dt);
- syncMouseCaptureHint();
+ syncMouseCaptureHint();refreshArenaTouch();zReviveHud();
  const scenePane=!run&&typeof studioPane==='function'&&studioPane();
- if(run&&(!paused||(typeof netOn!=='undefined'&&netOn)))upd(dt);
+ if(run&&(!paused||sdGameRuntime?.keepsRunning()||(typeof netOn!=='undefined'&&netOn)))upd(dt);
  else if(!run&&!scenePane&&typeof menuCam==='function')menuCam(dt);
  if(typeof netOn!=='undefined'&&netOn)netTick(dt);
  if(typeof vrPost==='function')vrPost(dt);
@@ -2706,6 +2720,7 @@ function gameFrame(draw){
     const reuseScenePose=scopeRendered&&localView&&multiplayerMovement()&&S.autoUpdate;
     if(reuseScenePose)S.autoUpdate=false;
     try{LX.render(flight||S,camera)}finally{if(reuseScenePose)S.autoUpdate=true}
+    if(!flight)zRenderTeammateOutlines(camera);
     tickMultiplayerHud(flight?null:camera);
     muzzleFlashPending=false;
    }
@@ -2753,6 +2768,7 @@ document.addEventListener('visibilitychange',()=>{nextFrameAt=0;syncBackgroundMa
 /* ===================== input.js ===================== */
 /* ---------- input ---------- */
 $('#go').onclick=()=>beginMatchSearch();$('#again').onclick=()=>{
+ if(sdGameRuntime?.leaveParty())return;
  if(window.SD_SPLIT){parent.postMessage('spartan-restart-split',location.origin);return}
  if(!partyActive){startGame();return}
  const map=sel.map,m=mode;
@@ -2775,7 +2791,7 @@ addEventListener('mousedown',e=>{
  if(e.button!==0||!run||paused||SK.tablet||jovianInputBlocked()||ST.mapOn&&mode==='Zombies'&&sel.map===JUPITER_MAP)return;
  if(e.target.closest?.('#jovian-dossier-open'))return;
  if(desktopMouse()&&document.pointerLockElement!==R.domElement)return;
- trig=1;fresh=1;
+ if(!isTouch){trig=1;fresh=1;}
 });
 R.domElement.addEventListener('click',()=>{
  if(run&&!paused&&!over&&mouseCapturePending&&desktopMouse()&&!jovianInputBlocked()&&!sdGameRuntime?.uiOpen())lockPtr();
@@ -3648,11 +3664,11 @@ function quarrySwim(dt,f,s){
  P.mz+=(speed*(-cos*f-sin*s)/n-P.mz)*blend;
  const here=P.x;
  mv(P,(P.mx+.37)*dt,P.mz*dt,.4);
- const dive=!key.Space&&f>.15&&pitch<-.28;
- const target=riverSurface-(dive?1.88:key.Space?1.18:1.35)+Math.sin(t0*4)*.04;
+ const dive=!jumpHeld()&&f>.15&&pitch<-.28;
+ const target=riverSurface-(dive?1.88:jumpHeld()?1.18:1.35)+Math.sin(t0*4)*.04;
  const next=riverGround(P.x,P.z);
  P.y=Math.max(next,P.y+(target-P.y)*(1-Math.exp(-8*dt)));
- P.on=false;P.vy=0;P.coy=P.jb=P.jv=P.wvx=P.wvz=0;P.jh=!!key.Space;
+ P.on=false;P.vy=0;P.coy=P.jb=P.jv=P.wvx=P.wvz=0;P.jh=!!jumpHeld();
  ST.crouch=ST.prone=ST.slide=ST.dive=ST.tac=ST.mount=0;
  P.swimWake-=dt;
  if(P.swimWake<=0&&Math.abs(P.x-here)+Math.abs(P.mz*dt)>.028&&!dive){
@@ -5022,7 +5038,7 @@ function fpShoulder(side){
  return side>0?V(.285-.018*ads,-.56-.024*ads,.095):V(-.278+.055*ads,-.57-.018*ads,.09);
 }
 function hideFP(){for(const a of[fpArm.r,fpArm.l])a.up.visible=a.fo.visible=false;const pr=gun.userData.prop;if(pr)pr.visible=false}
-function fpUpdate(dt){if(skTabletPose())return;const w=cw(),vis=run&&!P.dead&&!over&&w,k=vis&&w.k;for(const a of[fpArm.r,fpArm.l])a.up.visible=a.fo.visible=!!vis;if(!vis){const pr=gun.userData.prop;if(pr)pr.visible=false;return}
+function fpUpdate(dt){if(skTabletPose()||zReviveFPPose())return;const w=cw(),vis=run&&!P.dead&&!over&&w,k=vis&&w.k;for(const a of[fpArm.r,fpArm.l])a.up.visible=a.fo.visible=!!vis;if(!vis){const pr=gun.userData.prop;if(pr)pr.visible=false;return}
  const p=rlP();
  gun.updateMatrix();
  const pistol=usesPistolGrip(w,k),support=pistol&&!w.dual;
@@ -5355,6 +5371,7 @@ function animBot(b,dt){
  const sL=shPos(r,-1),sR=shPos(r,1);
  if(zb){const sw=Math.sin(t0*3+id)*.07,lg=b.lunge>0?.22:0;if(lg)b.lunge-=dt;const ay=run?s*.3:sw;let aR=[.02,-.12+ay,.58+lg+(run?.1:0)],aL=[-.02,-.12-ay,.58+lg];if(za){aR=za.R;aL=za.L}
   ik(sR,V(sR.x+aR[0],sR.y+aR[1],sR.z+aR[2]),za?V(za.hR[0],za.hR[1],za.hR[2]):V(.6,-1,-.3),r.armR);ik(sL,V(sL.x+aL[0],sL.y+aL[1],sL.z+aL[2]),za?V(za.hL[0],za.hL[1],za.hL[2]):V(-.6,-1,-.3),r.armL);if(r.jaw)r.jaw.rotation.x=za?za.jaw:.2+.18*Math.sin(t0*5+id)+(lg?.3:0);return}
+ if(zReviveThirdPose(b,r))return;
  if(b.net&&Number.isFinite(b.knuckles)&&b.knuckles>=0){
   if(g)g.visible=false;
   poseKnuckleCracks(r.armR,r.armL,sR,sL,b.knuckles,false);
@@ -5427,7 +5444,7 @@ function autoJumpStep(dx,dz,maxHeight){
 function phys(dt,f,s,spd){const map=MAPS[sel.map],maxHeight=(map.ceilingY??Infinity)-1.85;
  if(P.mt){if(P.mt.ty<=maxHeight){P.mx=P.mz=0;mantleStep(dt);return}P.mt=null}
  if(map.swim&&quarrySwim(dt,f,s))return;
- const spc=key.Space&&!ST.sj,jp=spc&&!P.jh;P.jh=!!spc;P.coy=P.on?.11:Math.max(0,(P.coy||0)-dt);P.jb=jp?.13:Math.max(0,(P.jb||0)-dt);const mp=multiplayerMovement(),sliding=mp&&ST.slide>0;
+ const spc=jumpHeld()&&!ST.sj,jp=spc&&!P.jh;P.jh=!!spc;P.coy=P.on?.11:Math.max(0,(P.coy||0)-dt);P.jb=jp?.13:Math.max(0,(P.jb||0)-dt);const mp=multiplayerMovement(),sliding=mp&&ST.slide>0;
  const movementYaw=sliding?ST.slideYaw??yaw:yaw;
  const n=Math.hypot(f,s)||1,cy=Math.cos(movementYaw),sy=Math.sin(movementYaw);
  const ac_=mp?1-Math.exp(-dt*(P.on?(sliding?10:(f||s)?18:22):6.5)):Math.min(1,dt*(P.on?((f||s)?12:16):6.5));P.mx=(P.mx||0)+((-sy*f+cy*s)/n*spd-(P.mx||0))*ac_;P.mz=(P.mz||0)+((-cy*f-sy*s)/n*spd-(P.mz||0))*ac_;let dx=P.mx*dt,dz=P.mz*dt;
@@ -5444,7 +5461,7 @@ function phys(dt,f,s,spd){const map=MAPS[sel.map],maxHeight=(map.ceilingY??Infin
  P.vy-=(sdGameRuntime?.gravity()??20)*dt;P.y+=P.vy*dt;
  if(P.y>maxHeight){P.y=maxHeight;P.vy=Math.min(0,P.vy);P.jb=0;P.coy=0}
  const g=gnd(P,maxHeight);if(P.y<=g){P.lvy=P.vy;P.y=g;P.vy=0;P.on=1;P.wj=0;P.jv=0}else P.on=0;
- if(!P.on&&key.KeyW&&P.vy<5&&t0>=(P.mcd||0))tryMantle(maxHeight)}
+ if(!P.on&&(key.KeyW||touchMove.y>.25)&&P.vy<5&&t0>=(P.mcd||0))tryMantle(maxHeight)}
 function tryMantle(maxHeight=Infinity){const fx_=-Math.sin(yaw),fz_=-Math.cos(yaw),px=P.x+fx_*.65,pz=P.z+fz_*.65;
  indexCollisions();
  for(const b of collisionCells.get(collisionKey(px,pz))||emptyCollisionCell){const up=b.h-P.y;if(b.collisionRemoved||up<.55||up>1.45||b.h>maxHeight||(mode=='Zombies'&&b.h>2.6)||(b.y0||0)>P.y+1.2||px<b.x0-.05||px>b.x1+.05||pz<b.z0-.05||pz>b.z1+.05)continue;
@@ -5653,7 +5670,7 @@ var hname=()=>netOn?myName:'You',feedAll=(t,objective=false)=>{feed(t);if(object
 function leader(){const c=[{nm:hname(),k:kills,me:1},...bots.map(b=>({nm:b.nm,k:b.k||0}))];return c.reduce((a,b)=>b.k>a.k?b:a)}
 function clearFlags(){for(const f of flags){S.remove(f.m);S.remove(f.ring)}flags=[];clearZones()}
 var PBOTS=null;var botN=d=>PBOTS==null?d:PBOTS;
-function setupBots(){if(typeof botNameReset=='function')botNameReset();kcReset();ts={};lastBot=null;clearFlags();cs={A:0,B:0};ds={A:0,B:0};dtk=0;if(practiceSession)return practiceSetup();const cli=netOn&&!isHost,mk=(n,team,role)=>{if(cli)return;const b=addBot(60,1);b.team=team;b.nm=queuedBotNames.shift()||(typeof botName=='function'?botName(n,b):n);BHS.used.add(b.nm);b.k=0;b.cf=null;b.role=role;b.ox=(Math.random()-.5)*12;b.oz=(Math.random()-.5)*12;if(team==='A'||team==='B')markOperatorTeam(b.rig,team);spawn(b)};
+function setupBots(){if(typeof botNameReset=='function')botNameReset();kcReset();ts={};lastBot=null;clearFlags();cs={A:0,B:0};ds={A:0,B:0};dtk=0;if(practiceSession)return practiceSetup();if(mode==='Vehicle Arena'||mode==='Scripted')return;const cli=netOn&&!isHost,mk=(n,team,role)=>{if(cli)return;const b=addBot(60,1);b.team=team;b.nm=queuedBotNames.shift()||(typeof botName=='function'?botName(n,b):n);BHS.used.add(b.nm);b.k=0;b.cf=null;b.role=role;b.ox=(Math.random()-.5)*12;b.oz=(Math.random()-.5)*12;if(team==='A'||team==='B')markOperatorTeam(b.rig,team);spawn(b)};
  if(mode=='Slayer'||mode=='One in the Chamber')for(let i=0;i<botN(6);i++)mk((netOn?'Bot ':'Fighter ')+(i+1),'b'+i);
  if(mode=='Time Attack')for(let i=0;i<botN(8);i++)mk((netOn?'Bot ':'Fighter ')+(i+1),'b'+i);
  if(teamMode()){const hc=t=>Object.values(mpTeams).filter(x=>x==t).length;let nA=netOn?Math.max(0,5-hc('A')):4,nB=netOn?Math.max(0,5-hc('B')):5;if(PBOTS!=null){let cA=hc('A')+(netOn?0:1),cB=hc('B');nA=nB=0;for(let i=0;i<PBOTS;i++){if(cA+nA<=cB+nB)nA++;else nB++}}
@@ -8032,13 +8049,13 @@ function gfxDispose(g){try{releaseTerrainLayers(g);g.traverse(o=>{if(o.isInstanc
 /* build everything visible for a map: ground, sky, merged textured boxes, extras, lights */
 function setArenaLightIntensity(M){
  const pbr=LX.pbr&&(gfxQ!=='low'||window.SD_MOD_SESSION);
- hemi.intensity=(M.hemi||.85)*(pbr?.55:1);
+ hemi.intensity=(M.hemi??.85)*(pbr?.55:1);
  sun.intensity=(M.sunI==null?.7:M.sunI)*(pbr?1.2:1);
 }
 function gfxMap(M,list){
  LX.setMap(sel.map);
  mapG.userData.arenaLighting=M;
- setArenaLightIntensity(M);hemi.color.setHex(M.hemiC||0xffffff);hemi.groundColor.setHex(M.hemiG||0x445566);sun.color.setHex(M.sunC||0xffffff);
+ setArenaLightIntensity(M);hemi.color.setHex(M.hemiC??0xffffff);hemi.groundColor.setHex(M.hemiG||0x445566);sun.color.setHex(M.sunC??0xffffff);
  gfxMapGeometry(M,list,mapG,sel.map,!M.zm&&!window.SD_MOD_SESSION&&!M.modMapPatch);
  gfxSky(M);
  gfxL=[];for(const[x,y,z,col,I,dist]of M.lights||[]){const l=new THREE.PointLight(col,I,dist);l.position.set(x,y,z);mapG.add(l);gfxL.push({l,b:I,p:Math.random()*6})}
@@ -8057,7 +8074,7 @@ function gfxMapGeometry(M,list,root,mapName,batchShadows=false){
   ground.computeTangents();gm.vertexTangents=true;
  }
  const f=new THREE.Mesh(ground,gm);
- if(!M.groundGeometry)f.rotation.x=-Math.PI/2;
+ if(!M.groundGeometry){f.rotation.x=-Math.PI/2;f.position.y=M.groundLevel??0}
  f.receiveShadow=true;if(!M.modMapPatch?.ground)f.userData.mapResources=[gm.map,gm.normalMap].filter(Boolean);root.add(f);
  const H=M.H;
  const details=[],accs=new Map(),surfaces=new Map(),white=new THREE.Color(0xffffff);

@@ -22,7 +22,7 @@ PROJECT RULES (kept here so every future session starts from them)
 <!-- Set the Cloudflare /sd-signal URL and add its HTTPS origin to connect-src when publishing on GitHub Pages. -->
 <meta name="spartan-signaling" content="">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Rajdhani:wght@500;600&family=Teko:wght@500;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTIiIGZpbGw9IiMwYjE2MWMiLz48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIxOSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjJlMGYwIiBzdHJva2Utd2lkdGg9IjQiLz48cGF0aCBkPSJNMzIgNnYxNE0zMiA0NHYxNE02IDMyaDE0TTQ0IDMyaDE0IiBzdHJva2U9IiM2MmUwZjAiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iNCIgZmlsbD0iI2ZmYjQ1NCIvPjwvc3ZnPgo="><link rel="stylesheet" href="style.css"></head><body>
 <div id="menu" style="display:none">
@@ -182,10 +182,10 @@ PROJECT RULES (kept here so every future session starts from them)
    <label>Brightness<input id="br" type="range" min="0.6" max="1.6" step="0.05" value="1"></label>
    <label id="vrL" style="display:none">VR headset mode<select id="vrm"><option value="0">Off</option><option value="1">On (enter VR when a match starts)</option></select></label>
    <label>Graphics<select id="gq"><option value="high">Ultra (Lighting 2.0, HDR and soft shadows)</option><option value="med">Medium (PBR materials + shadows)</option><option value="low">Low (fastest, original look)</option></select></label>
-   <h2>Keyboard and mouse</h2><div class="how"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Space</kbd> jump / stand / mantle</span><span><kbd>Shift</kbd> sprint (double press: tactical sprint)</span><span><kbd>C</kbd> crouch / slide</span><span><kbd>Ctrl</kbd> prone / dive</span><span><kbd>Alt</kbd> walk</span><span><kbd>H</kbd> auto run</span><span><kbd>V</kbd> / <kbd>LMB</kbd> fire</span><span><kbd>RMB</kbd> aim down sights (with the Nitrogen Fists drawn: dash)</span><span><kbd>R</kbd> reload</span><span><kbd>U</kbd> / <kbd>Mouse 4</kbd> katana</span><span><kbd>E</kbd> lethal (frag)</span><span><kbd>Q</kbd> tactical (flashbang)</span><span><kbd>F</kbd> interact / buy / revive</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> aim</span><span><kbd>T</kbd> / <kbd>Mouse 5</kbd> weapon mount (while aiming)</span><span><kbd>B</kbd> fire mode</span><span><kbd>Y</kbd> inspect weapon</span><span><kbd>X</kbd> field upgrade</span><span><kbd>1</kbd> / wheel down next weapon</span><span><kbd>2</kbd> / wheel up previous weapon</span><span><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> killstreak slots</span><span><kbd>Tab</kbd> scoreboard</span><span><kbd>M</kbd> / <kbd>Caps</kbd> arena map</span><span><kbd>Esc</kbd> pause</span><span><kbd>MMB</kbd> ping</span><span><kbd>N</kbd> night vision</span><span><kbd>Esc</kbd> / <kbd>F1</kbd> / <kbd>F3</kbd> / <kbd>F6</kbd> menu</span></div>
+   <h2>Keyboard and mouse</h2><div class="how"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Space</kbd> jump / stand / mantle</span><span><kbd>Shift</kbd> sprint (double press: tactical sprint)</span><span><kbd>C</kbd> crouch / slide</span><span><kbd>Ctrl</kbd> prone / dive</span><span><kbd>Left Alt</kbd> walk</span><span><kbd>H</kbd> auto run</span><span><kbd>V</kbd> / <kbd>LMB</kbd> fire</span><span><kbd>Right Alt / Option</kbd> / <kbd>RMB</kbd> aim down sights (with the Nitrogen Fists drawn: dash)</span><span><kbd>R</kbd> reload</span><span><kbd>U</kbd> / <kbd>Mouse 4</kbd> katana</span><span><kbd>E</kbd> lethal (frag)</span><span><kbd>Q</kbd> tactical (flashbang)</span><span><kbd>F</kbd> interact / buy / revive</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> aim</span><span><kbd>T</kbd> / <kbd>Mouse 5</kbd> weapon mount (while aiming)</span><span><kbd>B</kbd> fire mode</span><span><kbd>Y</kbd> inspect weapon</span><span><kbd>X</kbd> field upgrade</span><span><kbd>1</kbd> / wheel down next weapon</span><span><kbd>2</kbd> / wheel up previous weapon</span><span><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> killstreak slots</span><span><kbd>Tab</kbd> scoreboard</span><span><kbd>M</kbd> / <kbd>Caps</kbd> arena map</span><span><kbd>Esc</kbd> pause · <kbd>Enter</kbd> resume</span><span><kbd>MMB</kbd> ping</span><span><kbd>N</kbd> night vision</span><span><kbd>Esc</kbd> / <kbd>F1</kbd> / <kbd>F3</kbd> / <kbd>F6</kbd> menu</span></div>
    <h2>Controller</h2><div class="how"><span>LS move</span><span>RS look</span><span>LS click: hold to sprint (click twice: tactical sprint, or steady aim while aiming)</span><span>RS click katana (LT + RS click: weapon mount)</span><span>LT aim (with the Nitrogen Fists drawn: dash)</span><span>RT fire</span><span>LB tactical</span><span>RB lethal</span><span>LB + RB field upgrade</span><span>A jump / stand / mantle</span><span>B crouch / slide, hold: prone / dive</span><span>X reload, hold: interact</span><span>Y swap weapon</span><span>D-pad up ping</span><span>D-pad down inventory, hold: night vision</span><span>D-pad left fire mode</span><span>D-pad right killstreak</span><span>View: arena map, hold: scoreboard</span><span>Menu: pause</span><span>Menus: D-pad / stick + A, B back, on-screen keyboard for names and codes</span></div>
    <h2>VR (Quest and other WebXR headsets)</h2><div class="how"><span>Right controller aims and holds the weapon</span><span>Right trigger fire</span><span>Left trigger lethal</span><span>Left grip tactical</span><span>Both grips field upgrade</span><span>Right grip reload, hold: interact</span><span>A jump</span><span>B swap</span><span>X crouch / slide, hold: prone / dive</span><span>Y pause menu</span><span>Left stick move</span><span>Left stick click: hold to sprint (click twice: tactical)</span><span>Right stick click katana</span><span>Right stick left/right snap turn, up ping, down fire mode</span></div><p class="sub">In VR the menus appear on a panel in front of you: point with the right controller, pull the trigger to press (grip changes a drop-down backwards, right stick scrolls). Health, ammo and score are on your left wrist.</p>
-   <p class="sub">Touch screens: drag on the left to look, tap or hold on the right to shoot, use the stick for movement (push it to the edge to sprint) and the buttons for jump, reload, grenade, melee, swap and killstreak.</p><p class="sub">No aim button: shots go where your crosshair points, and aim assist helps when an enemy is near it.</p></section>
+   <p class="sub">Touch screens: move with the stick and push it forward to sprint. Drag open space to look, or drag Fire to aim while shooting. Hold ADS to aim down sights, Crouch to go prone, and Use to revive.</p></section>
  </main>
  <div id="dev"><div class="card"><h2>Developer menu</h2><button class="big" data-d="all">Unlock everything</button><button class="big" data-d="lvl">Max level 55</button><button class="big" data-d="master">Prestige Master 1250</button><button class="big" data-d="finish-pass">Finish Battle Pass</button><button class="big alt" data-d="gums">Stock chewables</button><button class="big alt" data-d="boost" aria-pressed="false">Boost next solo Zombies run</button><button class="big alt" data-d="reset-ks">Reset killstreak slots</button><button class="big alt" data-d="reset">Reset all progress</button><button class="big alt" data-d="close">Close</button></div></div>
 </div>
@@ -241,7 +241,7 @@ PROJECT RULES (kept here so every future session starts from them)
   <div class="party-join-row"><input id="party-join-code" maxlength="6" placeholder="XXXXXX" required autocomplete="off" autocapitalize="characters"><button type="submit">Join party</button></div>
  </form>
 </dialog>
-<div id="pause"><div class="card"><h2 id="pt">Paused</h2><p id="match-intel" class="sub"></p><button id="resume" class="big">Resume</button>
+<div id="pause"><div class="card"><h2 id="pt">Paused</h2><p id="match-intel" class="sub"></p><button id="resume" class="big" aria-keyshortcuts="Enter">Resume</button>
  <button class="big alt" data-game-fullscreen type="button" hidden>Fullscreen</button>
  <label>Aim assist<select id="aa2"><option value="0">Off</option><option value="0.6">Light</option><option value="1">Strong</option><option value="1.5">Very strong</option></select></label>
  <label>Look sensitivity<input id="sn2" type="range" min="0.3" max="2.5" step="0.1"></label>
@@ -270,6 +270,20 @@ PROJECT RULES (kept here so every future session starts from them)
  </section>
 </div>
 <div id="hud">
+ <div id="z-rescue-ping" hidden>
+  <span aria-hidden="true">✚</span><strong></strong>
+ </div>
+ <div id="z-bleed" aria-hidden="true" hidden></div>
+ <div id="z-revive" hidden data-state="waiting">
+  <div class="revive-meter" role="progressbar" aria-label="Revive progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+   <svg viewBox="0 0 84 84" aria-hidden="true">
+    <circle class="revive-track" cx="42" cy="42" r="36"/>
+    <circle class="revive-progress" cx="42" cy="42" r="36" pathLength="100" transform="rotate(-90 42 42)"/>
+    <path class="revive-cross" d="M42 29v26M29 42h26"/>
+   </svg>
+  </div>
+  <strong role="status"></strong><small></small>
+ </div>
  <button id="mouse-capture-hint" type="button" hidden>Capture mouse</button>
  <div id="mp-elimination" aria-live="polite" hidden><div class="elimination-card"><strong></strong><div class="elimination-art" aria-hidden="true"></div></div></div>
  <div id="kc-xp" role="status"></div>
@@ -311,7 +325,7 @@ PROJECT RULES (kept here so every future session starts from them)
  <div class="hud-vital"><header><span id="hn">Shield</span><b id="hud-shield-number"></b></header><div class="bar"><div id="sh"></div></div></div>
  <div class="hud-vital"><header><span>Health</span><b id="hud-health-number"></b></header><div class="bar"><div id="hp"></div></div></div>
 </section>
-<div id="hint">WASD move · Shift sprint · Mouse / arrows aim · V / LMB fire · RMB sights · U katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><section id="match-weapon" aria-label="Current weapon">
+<div id="hint">WASD move · Shift sprint · Mouse / arrows aim · V / LMB fire · Right Alt / RMB sights · U katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><section id="match-weapon" aria-label="Current weapon">
  <div id="kst"></div>
  <div id="am"><div class="hud-ammo-readout"><b></b><span></span></div><strong></strong><small></small></div>
  <div class="hud-cartridge-track" aria-hidden="true"><i></i></div>

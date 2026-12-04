@@ -638,7 +638,7 @@ function skTabletDraw(){
  c.fillStyle='#a9f1ed';c.font='bold 18px monospace';c.fillText('PRECISION AIRSTRIKE',13,24);
  c.textAlign='right';c.fillText(Math.round(t.x)+' / '+Math.round(t.z)+'  ·  '+bearing+'°',W-13,24);
  c.textAlign='left';c.font='bold 15px monospace';
- c.fillText(t.stowing!==null?'COORDINATES TRANSMITTED':t.vr||usingPad?'STICK  AIM    ·    TRIGGER  CONFIRM':'MOUSE  AIM    ·    Q / E  ROTATE    ·    CLICK / ENTER  CONFIRM',13,W-11);
+ c.fillText(t.stowing!==null?'COORDINATES TRANSMITTED':t.vr||usingPad?'STICK  AIM    ·    TRIGGER  CONFIRM':isTouch?'DRAG THE MAP TO AIM':'MOUSE  AIM    ·    Q / E  ROTATE    ·    CLICK / ENTER  CONFIRM',13,W-11);
  t.model.texture.needsUpdate=true;
 }
 function skTabletConfirm(){
@@ -668,7 +668,7 @@ function skFireTrigger(held){
  return false;
 }
 function skTabletPointer(event){
- const t=SK.tablet;if(!t||t.vr||t.stowing!==null)return;
+ const t=SK.tablet;if(!t||t.vr||t.stowing!==null||event.target.closest?.('#touch-strike'))return;
  const rect=R.domElement.getBoundingClientRect();
  if(document.pointerLockElement===R.domElement){
   skTabletMove(t.x+event.movementX/rect.width*H*3.6,t.z+event.movementY/rect.height*H*3.6);
@@ -682,10 +682,10 @@ function skTabletPointer(event){
 }
 addEventListener('pointermove',skTabletPointer,true);
 addEventListener('pointerup',event=>{
- if(!SK.tablet||event.button!==0)return;
+ if(!SK.tablet||event.button!==0||event.target.closest?.('#tc,#touch-strike'))return;
  event.preventDefault();event.stopImmediatePropagation();
  if(document.pointerLockElement!==R.domElement)skTabletPointer(event);
- skTabletConfirm();
+ if(event.pointerType!=='touch')skTabletConfirm();
 },true);
 addEventListener('wheel',event=>{
  const t=SK.tablet;if(!t)return;
@@ -773,7 +773,7 @@ function skReward(){if(Math.random()<.65){const pool=STKL.filter(s=>!['nuke','ca
 function skAmmo(){for(const w of wp){if(w.heavy)continue;w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs)}gc=Math.max(gc,3);ST.tN=Math.max(ST.tN,2);beep(600,.15,'triangle',.07)}
 function skCrate(x,z,type,fall){const m=skM(type=='vests'?'vests':type=='ammo'?'ammo':'care',type=='care'?.9:1);const chute=m.userData.chute;if(chute)chute.visible=!!fall;const o={id:'crate',n:'crate',type,m,x,z,y:fall?48:skGnd(x,z),life:100,landed:!fall,sm:0,tick(o,dt){if(!o.landed){o.y-=7*dt;const g=skGnd(o.x,o.z);if(o.y<=g){o.y=g;o.landed=true;if(chute)chute.visible=false;burst(V(o.x,g+.6,o.z),16,0xcccccc,4,.8,.5);noise(.3,200,.15)}return}
    o.sm-=dt;if(o.sm<=0){o.sm=.5;burst(V(o.x,o.y+1.2,o.z),2,type=='care'?0xffd040:0x80e0a0,2,1.4,.5)}
-   if(!P.dead&&Math.hypot(P.x-o.x,P.z-o.z)<2.5){if(!o.hint){o.hint=1;msg(PG.t('Press F to open'),1.2)}if(key.KeyF&&!SK.fp){SK.fp=1;if(type=='care')skReward();else if(type=='vests'){P.msh+=50;P.sh=P.msh;msg('Ballistic vest: +50 armor',2)}else{skAmmo();msg('Ammo resupplied',1.6)}skRemove(o,false)}}else o.hint=0}};return skAdd(o)}
+   if(!P.dead&&Math.hypot(P.x-o.x,P.z-o.z)<2.5){if(!o.hint){o.hint=1;msg(isTouch&&!usingPad?'Tap Use to open':PG.t('Press F to open'),1.2)}if(interactHeld()&&!SK.fp){SK.fp=1;if(type=='care')skReward();else if(type=='vests'){P.msh+=50;P.sh=P.msh;msg('Ballistic vest: +50 armor',2)}else{skAmmo();msg('Ammo resupplied',1.6)}skRemove(o,false)}}else o.hint=0}};return skAdd(o)}
 /* ---------- heavy weapons ---------- */
 W.MNG={n:'Fear Machine',d:15,r:.04,m:200,sp:.035,rc:.45,pel:1,au:1,rl:6,len:.85,col:0x4a4f55};W.GL={n:'Boom Machine',d:120,r:.55,m:12,sp:.01,rc:1.2,pel:1,au:0,rl:3.2,len:.8,col:0x4a5030};W.FT={n:'Flamethrower',d:9,r:.045,m:160,sp:.1,rc:.2,pel:1,au:1,rl:5,len:.7,col:0xd9822b};
 WG.MNG=[.85,0x4a4f55,1,0xffa040];WG.GL=[.8,0x4a5030,1,0xffa040];WG.FT=[.7,0xd9822b,1,0xff7a30];RLK.MNG=RLK.GL=RLK.FT='mag';
@@ -926,7 +926,7 @@ function skNetFx(d){if(d.id==myId||!run)return;const p=V(d.x,d.y,d.z);
  burst(p,16,0xffa040,6,.6,.25);const dist=p.distanceTo(C.position);if(dist<70)noise(.4,500,.2*Math.max(0,1-dist/70))}
 /* explosions: shown to everyone, and rockets / RayGun shots hurt other players' streaks in the blast */
 {const _sb=skBlast;skBlast=function(p,R,d,name,quiet){_sb.apply(this,arguments);if(netOn)netSend({t:'skx',x:+p.x.toFixed(1),y:+p.y.toFixed(1),z:+p.z.toFixed(1),fx:name==='Precision Airstrike'?'precision':undefined})}}
-{const _st=skTick;skTick=function(dt){try{_st.apply(this,arguments)}catch(e){}if(!key.KeyF)SK.fp=0;try{skGhostTick(dt);skNetSend(dt);if(run&&!over&&!P.dead)skAward()}catch(e){}}}
+{const _st=skTick;skTick=function(dt){try{_st.apply(this,arguments)}catch(e){}if(!interactHeld())SK.fp=0;try{skGhostTick(dt);skNetSend(dt);if(run&&!over&&!P.dead)skAward()}catch(e){}}}
 {const _sr=skReset;skReset=function(){_sr.apply(this,arguments);skGhostClear();SK.nk=0;SK.fp=0;NUKE_BY=0}}
 /* ---------- the nuke ---------- */
 function skNukeStart(){if(SK.nk)return;if(netOn)netSend({t:'nuke',by:myId});skNukeSeq(myId,1)}
@@ -1043,7 +1043,7 @@ function applyHoldPose(dt){
 /* ---------- feature 1: rebindable controls. The game reads keys through RB(): a physical key is translated into the key the game expects for that action. Rebinding an action to a key that another action
    already uses swaps the two. Saved on this device (sd-keys). The UI is the Controls section at the bottom of Settings. ---------- */
 var ACT=[['fwd','Move forward','KeyW','Movement'],['back','Move backward','KeyS','Movement'],['left','Move left','KeyA','Movement'],['right','Move right','KeyD','Movement'],['jump','Jump / stand / mantle','Space','Movement'],['sprint','Sprint','ShiftLeft','Movement'],['crouch','Crouch / slide','KeyC','Movement'],['prone','Prone / dive','ControlLeft','Movement'],['walk','Walk','AltLeft','Movement'],['autorun','Auto run','KeyH','Movement'],
- ['fire','Fire (keyboard)','Fire','Combat','KeyV'],['reload','Reload','KeyR','Combat'],['inspect','Inspect weapon','KeyY','Combat'],['melee','Melee (katana)','KeyV','Combat','KeyU'],['fmode','Fire mode','KeyB','Combat'],['mount','Weapon mount','KeyT','Combat'],['next','Next weapon','Digit1','Combat'],['prev','Previous weapon','Digit2','Combat'],
+ ['fire','Fire (keyboard)','Fire','Combat','KeyV'],['aim','Aim down sights (hold)','Aim','Combat','AltRight'],['reload','Reload','KeyR','Combat'],['inspect','Inspect weapon','KeyY','Combat'],['melee','Melee (katana)','KeyV','Combat','KeyU'],['fmode','Fire mode','KeyB','Combat'],['mount','Weapon mount','KeyT','Combat'],['next','Next weapon','Digit1','Combat'],['prev','Previous weapon','Digit2','Combat'],
  ['lethal','Lethal','KeyE','Equipment'],['tact','Tactical','KeyQ','Equipment'],['use','Interact / buy / revive / skip killcam','KeyF','Equipment'],['field','Second equipment (Danger Zone / Strategist)','KeyX','Equipment'],['det','Detonate remote charges','KeyG','Equipment'],['gum','Use your Chewable (player-activated gums)','KeyJ','Equipment'],['ks1','Killstreak slot 1','Digit3','Equipment'],['ks2','Killstreak slot 2','Digit4','Equipment'],['ks3','Killstreak slot 3','Digit5','Equipment'],['ks4','Killstreak slot 4','Digit6','Equipment'],
  ['sb','Scoreboard','Tab','Interface'],['map','Map','KeyM','Interface'],['nv','Night vision','KeyN','Interface'],['chat','Open chat','Enter','Interface'],['quick','Quick chat','KeyZ','Interface'],['emote','Emote wheel (hold)','KeyK','Interface']];
 var BIND={},REV={};try{BIND=JSON.parse(localStorage.getItem('sd-keys')||'{}')||{}}catch(e){BIND={}}
@@ -1166,7 +1166,7 @@ function kcCam(dt){KC.t+=dt;const k=KC.b;if(!k||!k.m)return;const T=KC.tp,K=V(k.
 function kcamTick(dt){const e=$('#kcam');if(!e)return;if(!KC.on)return;if(!P.dead||over){KC.on=0;e.style.display='none';document.body.classList.remove('kc-on');return}
  const rs=$('#kc-rs');if(rs)rs.textContent=KC.info&&KC.info.live?'Killcam · respawn in '+Math.max(0,P.rt).toFixed(1)+'s':'Respawn in '+Math.max(0,P.rt).toFixed(1)+'s';
  const k=KC.b,hp=e.querySelector('.kc-hp i');if(hp&&k)hp.style.width=Math.max(0,Math.min(100,k.hp+(k.sh||0)))+'%';
- if(KC.t>1&&(key.KeyF||key.Space)&&P.rt>.15&&mode!='Survival')P.rt=.1}
+ if(KC.t>1&&(interactHeld()||jumpHeld())&&P.rt>.15&&mode!='Survival')P.rt=.1}
 
 /* ===================== medals.js ===================== */
 /* ---------- feature 4: medals and challenges. Medals are awarded in the match for how you play (first blood, longshot, revenge, close call, multikills, streaks, melee, explosives, air support, untouchable);
@@ -1477,7 +1477,7 @@ SKB.bombdrone=function(){const o={id:'bombdrone',n:'BOMB DRONE',m:skM('bombdrone
   r.x+=d.x*st;r.y+=d.y*st;r.z+=d.z*st;r.x=cl(r.x,-H+1,H-1);r.z=cl(r.z,-H+1,H-1);const g=skGnd(r.x,r.z)+.45;if(r.y<=g){if(d.y<-.05||r.v>6){bdBoom(r,'Impact');return}r.y=g}r.y=Math.min(30,r.y);
   r.spin=(r.spin||0)+dt*60;if(r.m){r.m.rotation.z=Math.sin(SK.t*5)*.04+Math.sin(r.hy-yaw)*.2;r.m.position.y+=Math.sin(SK.t*18)*.01}
   let near=null,nd=2.2;for(const b of foes()){const D=Math.hypot(b.x-r.x,(b.y||0)+1-r.y,b.z-r.z);if(D<nd){nd=D;near=b}}if(near){bdBoom(r,'Target hit');return}
-  if(edge||key.Space){bdBoom(r,'Detonated');return}
+  if(edge||jumpHeld()){bdBoom(r,'Detonated');return}
   const e=$('#dfx');if(e){const lo=r.t<2.2;e.classList.toggle('low',lo);const f=e.querySelector('.dbat u');f.style.width=Math.max(0,r.t/7*100)+'%';e.querySelector('.dbat em').textContent=Math.max(0,r.t).toFixed(1)+'s';e.querySelector('.dinf').textContent='ALT '+Math.max(0,r.y-g+.45).toFixed(1)+' m   SPD '+r.v.toFixed(0)+' m/s';let tg=null,td=40;for(const b of foes()){const D=Math.hypot(b.x-r.x,b.z-r.z);if(D<td){td=D;tg=b}}e.querySelector('.dwarn').textContent=lo?'LOW BATTERY':tg?'TARGET '+td.toFixed(0)+' m':'';
    if(lo&&Math.floor(r.t*4)!=r.lb){r.lb=Math.floor(r.t*4);beep(1200,.04,'square',.04)}}},
  expire(r){msg('BATTERY DEPLETED',1.2);bdBoom(r,'')},end(){bdFx(0)},cam(r){return V(r.x,r.y,r.z)}};
@@ -1612,6 +1612,16 @@ addEventListener('sd-ready',()=>{
   group.className=key==='help'?'settings-help':'settings-fields';group.setAttribute('aria-label',label);
   groups[key]=group;body.append(group);
  }
+ const touchSettings=document.createElement('div');
+ touchSettings.innerHTML=`<label class="touch-setting">Movement thumb<select id="touch-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
+ <label class="touch-setting">Touch look sensitivity<input id="touch-look" type="range" min="0.4" max="2.2" step="0.05"></label>`;
+ const hand=touchSettings.querySelector('#touch-hand'),look=touchSettings.querySelector('#touch-look');
+ const applyHand=()=>{tc.dataset.hand=hand.value;clearTouchContacts()};
+ hand.value=OPT.touchHand==='right'?'right':'left';look.value=OPT.touchLook??1;
+ applyHand();
+ hand.onchange=()=>{OPT.touchHand=hand.value;applyHand();optSave()};
+ look.oninput=()=>{OPT.touchLook=+look.value;optSave()};
+ groups.input.append(...touchSettings.children);
  const video=new Set(['br','gq','mbl','fpsLimit','fps','vl3','sk3']);
  for(const row of panel.querySelectorAll(':scope > label,:scope > .rgbrow')){
   const id=row.querySelector('select,input')?.id;

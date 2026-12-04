@@ -2231,6 +2231,41 @@ button.primary{background:var(--accent);color:#2a1c17;border-color:var(--accent)
 h1,h2,p{margin:0}
 kbd{font:750 .76rem system-ui;padding:.13em .4em;background:#40332c;border-radius:2px}
 #hud{position:absolute;inset:0;pointer-events:none;user-select:none}
+#field-touch{position:absolute;inset:0;z-index:3;pointer-events:none;--field-key:clamp(44px,6.5vh,56px)}
+#field-touch button,#field-touch-move{pointer-events:auto;touch-action:none}
+#field-touch button{
+ min-height:44px;min-width:0;padding:0 3px;border:1px solid #ead8a180;border-radius:4px;
+ background:#191b1dbc;color:#fff6df;font:700 10px/1 system-ui;box-shadow:0 2px 3px #0006
+}
+#field-touch button:disabled{opacity:.42}
+#field-touch button.on{background:#806334;border-color:#ffcf73}
+#field-touch-tools{
+ position:absolute;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;gap:5px
+}
+#field-touch-tools button{width:48px}
+#field-touch-move{
+ position:absolute;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));
+ width:clamp(118px,34vw,174px);height:clamp(112px,29vh,158px);display:grid;place-items:center
+}
+#field-touch-move i{
+ display:grid;place-items:center;width:clamp(75px,22vh,101px);aspect-ratio:1;border-radius:50%;
+ border:1px solid #ead8a17a;background:#191b1d60;pointer-events:none
+}
+#field-touch-move b{width:40%;aspect-ratio:1;border-radius:50%;background:#d1bd8187}
+#field-touch-actions{
+ position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));
+ display:grid;grid-template-columns:repeat(2,var(--field-key)) calc(var(--field-key)*1.25);gap:5px
+}
+#field-touch-actions [data-action=fire]{border-color:#efbe73;color:#ffdeb1}
+#field-touch[data-hand=right] #field-touch-move{left:auto;right:max(10px,env(safe-area-inset-right))}
+#field-touch[data-hand=right] #field-touch-actions{right:auto;left:max(10px,env(safe-area-inset-left));direction:rtl}
+#hud[data-touch] #mission{top:61px;right:max(10px,env(safe-area-inset-right));max-width:28vw}
+#hud[data-touch] #mission canvas{width:clamp(44px,12vh,73px);height:auto}
+#hud[data-touch] #kit{left:50%;right:auto;transform:translateX(-50%);justify-items:center;bottom:max(9px,env(safe-area-inset-bottom))}
+#hud[data-touch] #kit :is(#hotbar,#build-strip){display:none}
+#hud[data-touch] #prompt{bottom:max(203px,26vh);max-width:52vw;text-wrap:balance}
+#hud[data-touch] #toast{bottom:max(227px,29vh);max-width:64vw;text-wrap:balance}
+#hud[data-touch] #threat{display:none}
 [data-pad-focus]{outline:2px solid var(--accent);outline-offset:2px}
 #field-audio-settings{display:grid;gap:8px;margin-top:14px;max-width:360px}
 #field-audio-settings label{display:grid;grid-template-columns:minmax(0,1fr) 5ch;gap:4px 8px;align-items:center;font:650 13px/1.35 system-ui}
@@ -2900,7 +2935,7 @@ sun.shadow.bias = -.0003;
 scene.add(sun);
 
 function resize() {
- render.setPixelRatio(config.quality==='low'?1:Math.min(devicePixelRatio,config.quality==='high'?1.5:1.2));
+ render.setPixelRatio(config.quality==='low'||matchMedia('(pointer:coarse)').matches?1:Math.min(devicePixelRatio,config.quality==='high'?1.5:1.2));
  render.setSize(innerWidth,innerHeight);
  render.shadowMap.enabled = config.quality==='high';
  render.shadowMap.type = T.PCFSoftShadowMap;
@@ -6744,6 +6779,64 @@ const families={
 };
 let padInfo=null,padLabels=xbox,padFamily='xbox',lastPad=[],padIndex=-1,padMenuMove=false;
 let mouseFire=false,mouseAim=false,mouseLook=false;
+const fieldTouch=matchMedia('(pointer:coarse)').matches&&!options.local;
+const fieldPad={side:0,ahead:0,sprint:false,aim:false,fire:false};
+let fieldFireTap=false,fieldMoveId=null,fieldLookId=null,fieldPlacement=false,fieldLookScale=1;
+const fieldContacts=new Map();
+const fieldControls=document.createElement('div');
+fieldControls.id='field-touch';fieldControls.hidden=true;
+if(fieldTouch){
+ try{
+  const saved=JSON.parse(localStorage.getItem('sd-opt')||'{}');
+  fieldControls.dataset.hand=saved.touchHand==='right'?'right':'left';
+  if(Number.isFinite(saved.touchLook))fieldLookScale=clamp(saved.touchLook,.4,2.2);
+ }catch{}
+ ui.hud.dataset.touch='';
+ fieldControls.innerHTML=`<div id="field-touch-tools"><button type="button" data-action="pack">Pack</button><button type="button" data-action="pause">Pause</button></div>
+ <div id="field-touch-move"><i><b></b></i></div>
+ <div id="field-touch-actions"><button type="button" data-action="edit">Edit</button><button type="button" data-action="piece">Piece</button><button type="button" data-action="material">Material</button>
+ <button type="button" data-action="aim">ADS</button><button type="button" data-action="ability">Ability</button><button type="button" data-action="fire">Fire</button>
+ <button type="button" data-action="use">Use</button><button type="button" data-action="reload">Reload</button><button type="button" data-action="jump">Jump</button>
+ <button type="button" data-action="swap">Swap</button><button type="button" data-action="fortify">Repair</button><button type="button" data-action="build">Build</button></div>`;
+ ui.hud.append(fieldControls);
+}
+function clearFieldTouch(){
+ fieldContacts.clear();fieldMoveId=fieldLookId=null;fieldFireTap=fieldPlacement=false;
+ fieldPad.side=fieldPad.ahead=0;fieldPad.sprint=fieldPad.fire=fieldPad.aim=false;
+ for(const button of fieldControls.querySelectorAll('.on'))button.classList.remove('on');
+ const knob=fieldControls.querySelector('#field-touch-move b');if(knob)knob.style.transform='';
+}
+function fieldTouchAction(action){
+ switch(action){
+  case'fire':if(state.building)fieldPlacement=true;else fieldFireTap=fieldPad.fire=true;break;
+  case'aim':fieldPad.aim=true;break;
+  case'jump':jump();break;
+  case'use':interactField();break;
+  case'reload':reload();break;
+  case'swap':switchWeapon();break;
+  case'ability':useAbility();break;
+  case'build':toggleBuilding();break;
+  case'edit':openEditor();break;
+  case'piece':selectPiece((state.piece+1)%5);break;
+  case'material':cycleMaterial();break;
+  case'fortify':fortify();break;
+  case'pack':showScreen('pack');break;
+  case'pause':bodyPause();break;
+ }
+}
+function updateFieldTouch(){
+ if(!fieldTouch)return;
+ ui.hud.toggleAttribute('data-touch',state.look!=='pad');
+ const hidden=state.paused||state.screen!=='play'||state.look==='pad'||!!state.edit||!!emoteWheel;
+ if(hidden&&fieldContacts.size)clearFieldTouch();
+ if(fieldControls.hidden!==hidden)fieldControls.hidden=hidden;
+ if(hidden)return;
+ text(fieldControls.querySelector('[data-action=fire]'),state.building?'Place':'Fire');
+ text(fieldControls.querySelector('[data-action=piece]'),state.building?pieces[state.piece]:'Piece');
+ text(fieldControls.querySelector('[data-action=material]'),state.building?materials[state.material].name:'Material');
+ for(const action of ['edit','piece','material'])fieldControls.querySelector('[data-action="'+action+'"]').disabled=!state.building;
+}
+
 function family(gamepad){
  if(families[config.pad])return config.pad;
  const id=gamepad.id.toLowerCase();
@@ -6937,7 +7030,8 @@ function deploy(lock){
  ui.screen.hidden=true;ui.hud.hidden=false;
  if(surface.activeElement instanceof HTMLElement)surface.activeElement.blur();
  canvas.focus({preventScroll:true});
- if(lock)requestMouse();
+ if(fieldTouch&&state.look!=='pad')state.look='touch';
+ if(lock&&!fieldTouch)requestMouse();
  cameraTick(0);
 }
 function menuAction(action,lock){
@@ -6990,6 +7084,12 @@ function focusedButton(){
 }
 function syncBriefing(){
  const p=state.look==='pad'?padLabels:null;
+ if(fieldTouch&&!p){
+  text(ui['controls-fight'],'Stick to move · Drag to look · Hold Fire or ADS');
+  text(ui['controls-build'],'Build opens building controls · Choose Piece and Material · Tap Place');
+  text(ui['controls-mission'],'Pack opens inventory · Use interacts · Ability activates your skill');
+  return;
+ }
  ui['controls-fight'].textContent=p?p.ls+' move · '+p.rs+' look · '+p.a+' jump · '+p.rt+' attack · '+p.y+' swap · '+p.x+' reload':
   'WASD move · Space jump · LMB attack · 1–4 / V equip · R reload';
  ui['controls-build'].textContent=p?p.lb+' build · D-pad pieces · '+p.lt+' material · '+p.rt+' place · '+p.rs+' edit':
@@ -7435,7 +7535,7 @@ updateRegions();
 function showScreen(mode){
  if(state.edit)closeEditor(false);
  state.paused=mode!=='pack';state.screen=mode;
- mouseFire=mouseAim=mouseLook=false;keys.clear();
+ mouseFire=mouseAim=mouseLook=false;keys.clear();clearFieldTouch();
  if(document.pointerLockElement===canvas)document.exitPointerLock();
  ui.screen.hidden=false;ui.screen.dataset.mode=mode;
  const pack=mode==='pack',citadelPanel=mode==='citadel';
@@ -7589,7 +7689,7 @@ listen(window,'keydown',event=>{
  if(code==='KeyT')selectPiece(3);
 });
 listen(window,'keyup',event=>{keys.delete(event.code)});
-listen(window,'blur',()=>{keys.clear();mouseFire=mouseAim=mouseLook=false});
+listen(window,'blur',()=>{keys.clear();mouseFire=mouseAim=mouseLook=false;clearFieldTouch()});
 listen(document,'visibilitychange',()=>{if(document.hidden&&state.screen==='play'&&!state.paused)bodyPause()});
 listen(document,'pointerlockchange',()=>{
  const locked=document.pointerLockElement===canvas;
@@ -7603,8 +7703,61 @@ listen(canvas,'wheel',event=>{
  if(state.paused||state.screen==='pack'||state.building)return;
  event.preventDefault();if(hero.shot<.1)switchWeapon();
 },{passive:false});
+if(fieldTouch){
+ const fieldZone=fieldControls.querySelector('#field-touch-move'),knob=fieldZone.querySelector('b');
+ const valid=()=>!state.paused&&state.screen==='play'&&!state.edit&&!emoteWheel;
+ const begin=event=>{
+  if(event.pointerType!=='touch'||!valid())return;
+  const button=event.target.closest?.('[data-action]');
+  const action=button?.dataset.action||(fieldZone.contains(event.target)?'move':'look');
+  if(button?.disabled||button?.classList.contains('on')||action==='move'&&fieldMoveId!==null||action==='look'&&fieldLookId!==null)return;
+  event.preventDefault();event.target.setPointerCapture?.(event.pointerId);
+  state.look='touch';unlockAudio();
+  fieldContacts.set(event.pointerId,{button,action,x:event.clientX,y:event.clientY});
+  button?.classList.add('on');
+  if(action==='move')fieldMoveId=event.pointerId;
+  else if(action==='look')fieldLookId=event.pointerId;
+  else fieldTouchAction(action);
+ };
+ listen(canvas,'pointerdown',begin);listen(fieldControls,'pointerdown',begin);
+ const move=event=>{
+  const contact=fieldContacts.get(event.pointerId);if(!contact||!valid())return;
+  const dx=event.clientX-contact.x,dy=event.clientY-contact.y;
+  if(contact.action==='move'){
+   const distance=Math.hypot(dx,dy);
+   const radius=fieldZone.querySelector('i').offsetWidth*.36;
+   const magnitude=clamp((distance/radius-.13)/.87,0,1),scale=distance>radius?radius/distance:1;
+   fieldPad.side=distance?dx/distance*magnitude:0;fieldPad.ahead=distance?-dy/distance*magnitude:0;
+   fieldPad.sprint=magnitude>.94&&fieldPad.ahead>.68;
+   knob.style.transform=`translate(${dx*scale}px,${dy*scale}px)`;
+   return;
+  }
+  if(contact.action==='look'||contact.action==='fire'||contact.action==='aim'){
+   contact.x=event.clientX;contact.y=event.clientY;
+   if(contact.action!=='look'&&fieldLookId!==null)return;
+   hero.yaw-=dx*.0045*config.sensitivity*fieldLookScale;
+   hero.pitch=clamp(hero.pitch-dy*.0042*config.sensitivity*fieldLookScale,-1.16,.97);
+  }
+ };
+ listen(canvas,'pointermove',move);listen(fieldControls,'pointermove',move);
+ const end=event=>{
+  const contact=fieldContacts.get(event.pointerId);if(!contact)return;
+  fieldContacts.delete(event.pointerId);contact.button?.classList.remove('on');
+  switch(contact.action){
+   case'move':fieldMoveId=null;fieldPad.side=fieldPad.ahead=0;fieldPad.sprint=false;knob.style.transform='';break;
+   case'look':fieldLookId=null;break;
+   case'fire':
+    fieldPad.fire=false;
+    if(event.type==='pointercancel'){fieldFireTap=fieldPlacement=false}
+    break;
+   case'aim':fieldPad.aim=false;break;
+  }
+ };
+ for(const type of ['pointerup','pointercancel','lostpointercapture']){listen(canvas,type,end);listen(fieldControls,type,end)}
+ listen(window,'resize',clearFieldTouch);
+}
 listen(canvas,'mousedown',event=>{
- if(emoteWheel||state.paused||state.screen==='pack'||state.edit)return;
+ if(emoteWheel||state.paused||state.screen==='pack'||state.edit||fieldTouch&&event.sourceCapabilities?.firesTouchEvents)return;
  event.preventDefault();
  state.look='keys';
  unlockAudio();
@@ -7829,7 +7982,7 @@ function deploymentReady(){
  if(options.hub||coop){
   try{
    deploy(false);
-   if(state.deployed&&state.screen==='play')notice(coop?'Squad uplink · click the field to aim':'Click the field to aim');
+   if(state.deployed&&state.screen==='play')notice(fieldTouch?'Drag to look · Hold Fire':coop?'Squad uplink · click the field to aim':'Click the field to aim');
   }catch(error){
    console.error('Stormfront deployment',error);
    state.paused=true;ui.screen.hidden=false;
@@ -8318,7 +8471,8 @@ function tick(now){
  requestAnimationFrame(tick);
  const realTime=Math.max(0,(now-last)/1000),dt=Math.min(realTime,.045);
  last=now;
- const input=pollController(dt),pad=state.screen==='pack'?null:input;
+ const input=pollController(dt),pad=state.screen==='pack'?null:fieldTouch&&state.look==='touch'?fieldPad:input;
+ updateFieldTouch();
  if(!state.paused){
   state.elapsed+=dt;
   state.stormTick=(state.stormTick||0)-dt;
@@ -8348,8 +8502,9 @@ function tick(now){
   // Rapier owns its collider transforms. The mesh-ray fallback still needs an up-to-date scene.
   if(!physics)scene.updateMatrixWorld();
   getAim();watchWeakPoint();updateBlueprint();advancePickaxe(dt);
-  if(hero.hp>0&&state.building&&!state.edit&&pad?.place)place();
-  const fire=mouseFire||!!pad?.fire;
+  if(hero.hp>0&&state.building&&!state.edit&&(pad?.place||fieldPlacement))place();
+  fieldPlacement=false;
+  const fire=mouseFire||!!pad?.fire||fieldFireTap;fieldFireTap=false;
   if(hero.hp>0&&!state.building&&!state.edit&&fire&&(!wasFire||!currentGun()||currentGun().stats.au))attack();
   wasFire=fire;
   activePickups(dt);

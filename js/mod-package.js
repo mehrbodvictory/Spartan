@@ -300,16 +300,85 @@ declare global {
    after(name: string, callback: (result: any, ...args: any[]) => void): () => boolean;
    replace(name: string, callback: (next: (...args: any[]) => any, ...args: any[]) => any): () => boolean;
  }
+ type SDUISurface = 'home'|'menu'|'hud'|'pause'|'results';
+ interface SDMatchContext { readonly mode: string; readonly map: string; readonly playlist: string|null; readonly time: number }
+ interface SDZoneEvent {
+   readonly zone: string;
+   readonly name: string;
+   readonly entity: {readonly id: string; readonly type: string; readonly position: SDVector3};
+ }
+ interface SDMapInfo {
+   readonly id: string; readonly name: string; readonly halfSize: number;
+   readonly mode: string; readonly zombies: boolean; readonly spawns: readonly (readonly [number,number])[];
+ }
+ interface SDRoundStatus {
+   readonly number: number; readonly map: string; readonly modifier: string|null;
+   readonly phase: 'ready'|'live'|'result'; readonly winner: string|null; readonly reason: string|null;
+   readonly remaining: number|null; readonly alive: readonly string[];
+ }
+ interface SDVehicleInput { throttle?: number; steering?: number; brake?: boolean }
+ interface SDVehicleDefinition {
+   id: string; name: string; body?: 'stock'|'kart'; bumper?: boolean; model?: unknown;
+   stats?: Partial<Record<'seats'|'health'|'topSpeed'|'acceleration'|'reverseSpeed'|'steering'|'traction'|
+     'brake'|'crashDamage'|'mass'|'restitution'|'knockback'|'radius',number>> & {size?: SDVector3};
+ }
  interface SDGame {
    readonly version: 1;
    readonly events: Readonly<Record<string, (callback: (...args: any[]) => unknown) => () => boolean>>;
    readonly entities: Readonly<Record<string, (...args: any[]) => unknown>>;
    readonly bots: Readonly<Record<string, (...args: any[]) => unknown>>;
-   readonly player: {getPosition(): SDVector3|null; teleport(position: SDVector3): unknown; [method: string]: unknown};
-   readonly vehicles: Readonly<Record<string, (...args: any[]) => unknown>>;
-   readonly world: Readonly<Record<string, (...args: any[]) => unknown>>;
+   readonly player: {getPosition(): SDVector3|null; teleport(position: SDVector3): unknown;
+     setVisual(object: any|null, options?: {offset?: number}): boolean; [method: string]: unknown};
+   readonly vehicles: Readonly<{
+     registerVehicle(definition: SDVehicleDefinition): string;
+     setInput(id: string, input: SDVehicleInput|null): boolean;
+     setDriverModel(id: string, model: any|null, offset?: SDVector3): boolean;
+     [method: string]: (...args: any[]) => unknown;
+   }>;
+   readonly world: Readonly<{
+     addObject3D(object: any, position: SDVector3, options?: {name?: string; team?: string; health?: number}): string;
+     addZone(position: SDVector3, size: SDVector3, options?: {name?: string; types?: ('player'|'bot'|'zombie'|'vehicle')[];
+       once?: boolean; onEnter?: (event: SDZoneEvent) => void; onLeave?: (event: SDZoneEvent) => void}): string;
+     getZone(id: string): {readonly id: string; readonly position: SDVector3; readonly size: SDVector3; readonly occupants: readonly string[]}|null;
+     castRay(origin: SDVector3, direction: SDVector3, maxDistance?: number): {readonly point: SDVector3; readonly distance: number}|null;
+     listMaps(): SDMapInfo[];
+     getMap(): SDMapInfo|null;
+     changeMap(id: string, options?: {keepObjects?: boolean}): boolean;
+     [method: string]: (...args: any[]) => unknown;
+   }>;
    readonly rules: {get(field: string): number|null; set(field: string, value: number|null): void; list(): Readonly<Record<string, number|null>>};
-   readonly ui: Readonly<Record<string, unknown>>;
+   readonly ui: Readonly<{
+     getSurface(id: SDUISurface): HTMLElement|null;
+     mountSurface(id: SDUISurface, element: HTMLElement, options?: {replace?: boolean}): () => void;
+     loadStyle(path: string): () => void;
+     goHome(): void;
+     openMenu(panel?: string): void;
+     resume(): void;
+     openParty(): Promise<boolean>;
+     [key: string]: unknown;
+   }>;
+   readonly assets: {
+     operatorIds(): string[];
+     createOperator(id?: string): any;
+     weaponIds(): string[];
+     createWeapon(weapon: string): any;
+     camoMaterial(weapon: string, camoId?: string): any|null;
+   };
+   readonly modes: {
+     register(id: string, callbacks: {
+       keepRunningInParty?: boolean;
+       onStart?(context: SDMatchContext): void;
+       onTick(dt: number, context: SDMatchContext): void;
+       onEnd?(context: SDMatchContext & {result: string; score: number}): void;
+     }): void;
+     current(): SDMatchContext|null;
+     currentRound(): SDRoundStatus|null;
+     setScoreboard(rows: Array<{id: string; name: string; score: number; deaths?: number|null; operator?: string}>|null): void;
+     setObjective(text: string): void;
+     end(result?: string): void;
+     launch(playlistId: string): boolean;
+     returnToMenu(): void;
+   };
  }
  interface SpartanModRuntime {
    readonly id: string;
@@ -332,6 +401,7 @@ declare global {
      origins: readonly string[];
      openSocket(url: string, protocols?: string|string[]): WebSocket;
      lobby(): SDLobby|null;
+     openParty(): Promise<boolean>;
      send(value: unknown, target?: string): Promise<void>;
      onLobby(callback: (lobby: SDLobby) => void): () => void;
      onMatchStart(callback: (lobby: SDLobby) => void): () => void;
