@@ -8887,13 +8887,13 @@ var PERKS={
 /* perk hooks used by the weapon code (all neutral outside Zombies) */
 var zrl=()=>zq&&mode=='Zombies'&&zq.perks.spd?0.5:1,zfr=()=>zq&&mode=='Zombies'&&zq.perks.dbl?0.75:1,zsm=()=>zq&&mode=='Zombies'&&zq.perks.stam?1.2:1,
  /* per-weapon Zombies damage boost on top of the round scaling: most guns were too weak against the horde, so each gets a modest lift (never more than about a third, shotguns and the Trebuchet-class weapons a bit more) */
- ZB={AR:1.25,SMG:1.35,MP:1.35,MG:1.25,BR:1.3,SG:2,VMP:1.3,DS:1.35,CY:1.2,CT:1.2,MVR:1.2,TRB:2.5,TUR:1.15,TEA:6.9,VA:1.28,BP:2.35,KTS:1.9,RD:1.24,HC:1.5,OH:1.8,SW:1.28,LT:1.34,PD:1.55},zmul=w=>mode=='Zombies'&&zq?ZW*(w.pm||1)*(ZB[w.k]||1)*(zq.perks.dbl&&!w.ex&&w.k!='RG'?2:1):1;
+ ZB={AR:1.25,SMG:1.35,MP:1.35,MG:1.25,BR:1.3,SG:2,VMP:1.3,DS:1.35,CY:1.2,CT:1.2,MVR:1.2,TRB:2.5,TUR:1.15,TEA:6.9,VA:1.28,BP:2.35,KTS:1.9,RD:1.24,HC:1.5,HCA:1.4,OH:1.8,SW:1.28,LT:1.34,PD:1.55},zmul=w=>mode=='Zombies'&&zq?ZW*(w.pm||1)*(ZB[w.k]||1)*(zq.perks.dbl&&!w.ex&&w.k!='RG'?2:1):1;
 var zHp=r=>{const bs=n=>100+30*(n-1)+5*n*(n-1);return Math.round(r<=10?bs(r):bs(10)*Math.pow(1.07,r-10))},zDm=r=>Math.min(55,18+r*1.3),zAc=r=>Math.max(.7,1.1-r*.015),zTot=r=>Math.min(56,Math.round(5+r*2.4)),ZW=2.2,ZE=3,RGB=3000,FACE={s:0,n:Math.PI,e:Math.PI/2,w:-Math.PI/2};
 var zMe=()=>netOn?myId:'solo',zCli=()=>netOn&&!isHost;
 
 /* ---------- the arsenal: everything in the weapon table except the streak-only guns and the starter pistol can come out of the box, so a weapon added to the game later shows up here by itself ---------- */
 var ZSKIP=['MNG','GL','FT','CT','ULT'],zPoolKeys=()=>Object.keys(W).filter(k=>!ZSKIP.includes(k)&&k!='RG'&&k!='KEY'&&(k!='TEA'||sel.map==='London'&&zq?.tea));
-var ZWP={MP:600,MG:800,SG:1000,SMG:1000,DS:1750,AR:1500,VMP:1500,BR:1800,MVR:1800,TRB:2000,TUR:2250,CY:2500,SN:2800,RL:4500,VA:2000,BP:1750,KTS:2050,RD:2100,HC:1400,OH:2400,SW:2175,LT:1950,PD:2450};
+var ZWP={MP:600,MG:800,SG:1000,SMG:1000,DS:1750,AR:1500,VMP:1500,BR:1800,MVR:1800,TRB:2000,TUR:2250,CY:2500,SN:2800,RL:4500,VA:2000,BP:1750,KTS:2050,RD:2100,HC:1400,HCA:1850,OH:2400,SW:2175,LT:1950,PD:2450};
 var zWallCost=k=>MAPS[sel.map]?.modWallCosts?.get(k)??(ZWP[k]||Math.round(Math.max(1000,Math.min(3000,W[k].d*(1/W[k].r)*8))));
 var ZMELEE={NF:'Nitrogen Fists',KT:'Katana'},ZMELCOST={KT:1500};
 var zItemName=k=>ZMELEE[k]||(W[k]?W[k].n:k);
@@ -9218,7 +9218,7 @@ function zFreeSpot(x,z){const g=NAV.g,n=NAV.n;if(!g)return[x,z];const free=(a,b)
 function zSpawn(M,big){if(M.spawn)return M.spawn(big);const open=M.zs.filter(s=>zq.open[s[2]]),pl=zPlayers(),far=open.filter(s=>pl.every(p=>Math.hypot(s[0]-p.x,s[1]-p.z)>12)),s=(far.length?far:open)[Math.random()*(far.length||open.length)|0],[x,z]=zFreeSpot(s[0]+(Math.random()-.5)*3,s[1]+(Math.random()-.5)*3);mkZombie(x,z,big)}
 /* damage to a zombie: 10 points per hit, kill 50 (60 explosive), headshot kill 100, melee kill 130; the RayGun kills anything.
    Guests send their hits to the host (zqh) and get the kill points back (zk). */
-var _zhb=hitBot;hitBot=function(b,d,head,scale=1){if(b.zom)return zHit(b,d,head,scale);if(mode=='Zombies')return;_zhb(b,d,head)};
+var _zhb=hitBot;hitBot=function(b,d,head,scale=1){if(b.zom)return zHit(b,d,head,scale);if(mode=='Zombies')return;return _zhb.apply(this,arguments)};
 function zHit(b,d,head,scale=1){if(!b.al)return;
  if(b.zquestBoss&&(zq.main.ward||zq.main.cut||zq.main.exposed<=0)){if(t0>(zq.main.blockAt||0)){zq.main.blockAt=t0+.2;beep(240,.09,'triangle',.045)}return}const w=wp.find(x=>x.k==srcK),melee=src==='Melee';if(srcK=='RG')d=RGB*(w&&w.pm?w.pm:1)*(b.big?2:1);else if(w&&w.ex)d*=ZE*(w.pm||1);else if(!srcK&&!melee)d*=ZE;
  d*=scale;
@@ -11096,6 +11096,7 @@ var FOL=(()=>{let nb=null,bus=null,last=-1,lastEv=0;const R=Math.random;
   KTS:[[.08,'tick',.8,1.15,'alloy'],[.87,'boltFwd',.9,1.04]],
   RD:[[.1,'latch',1,.66],[.24,'magOut',1,.68,.2],[.37,'ratchet',.6,.78,4],[.63,'magIn',.92,.68,.13],[.83,'seat',1.26,.63],[.94,'tick',.9,.73]],
   HC:mag({p:.83,w:.92,m:'steel',d:.085,bolt:'boltFwd'}),
+  HCA:mag({p:.75,w:1.08,m:'alloy',d:.091,bolt:'boltFwd'}),
   OH:[[.08,'latch',.83,.8],[.13,'boltBack',.87,.78],[.62,'shell',.77,1.17],[.73,'boltFwd',.99,.85],[.9,'latch',.84,.91]],
   AN:[[.085,'latch',.93,.79,'alloy'],[.18,'boltBack',.7,.78],[.27,'rattle',.91,.85,4],[.52,'latch',.64,.82,'alloy'],[.69,'shell',.74,.91],[.755,'seat',.84,.83,'steel'],[.90,'cylClose',1.08,.72]],
   KEY:[[.09,'latch',.9,1.14,'alloy'],[.34,'keys',.55,1.28,4,.021],[.55,'keys',1.17,1.45,12,.026],[.79,'tick',.74,.89,'steel'],[.91,'seat',.78,1.24,'alloy']],
@@ -15415,48 +15416,6 @@ MAPS[JUPITER_MAP]={
 };
 SKY_SUN[JUPITER_MAP]=[-.65,.32,-.69];
 
-function jupiterSky(c,w,h,gradient,stars,glow,wrap,random){
- gradient([[0,'#080e1e'],[.22,'#20243d'],[.37,'#643e53'],[.48,'#d08b69'],
-           [.54,'#ffc393'],[.63,'#a54639'],[.77,'#6f3646'],[1,'#241b35']]);
- stars(390,.75);
- const tau=2*Math.PI;
- const palette=['#e8b08a','#b9674e','#f6c7a3','#844751','#d29577','#ae5f51'];
- for(let i=0;i<100;i++){
-  const center=h*(.452+i*.475/100),phase=random()*tau,thickness=2+random()*6;
-  c.beginPath();
-  for(let x=0;x<=w;x+=4){
-   const a=x/w*tau;
-   const y=center+8*Math.sin(a*2+phase)+4*Math.cos(a*7-phase)+2*Math.sin(a*17+phase);
-   if(x===0)c.moveTo(x,y);else c.lineTo(x,y);
-  }
-  c.lineWidth=thickness;c.strokeStyle=palette[i%palette.length];c.globalAlpha=.14+random()*.28;c.stroke();
- }
- c.globalAlpha=1;
- const stormX=w*.765,stormY=h*.555;
- wrap(stormX,150,x=>{
-  c.save();c.translate(x,stormY);c.rotate(-.055);c.scale(1,.32);
-  const eye=c.createRadialGradient(-19,0,8,0,0,104);
-  eye.addColorStop(0,'#e6a67a');eye.addColorStop(.37,'#ac4c37');eye.addColorStop(.65,'#c75e43');
-  eye.addColorStop(.84,'#e7a680');eye.addColorStop(1,'rgba(226,137,96,0)');
-  c.fillStyle=eye;c.fillRect(-106,-106,212,212);
-  for(let i=0;i<6;i++){
-   c.beginPath();c.ellipse(0,0,23+i*11,17+i*10,i*.12,.35+i*.27,5.2+i*.18);
-   c.lineWidth=2.8;c.strokeStyle=i%2?'rgba(254,205,164,.27)':'rgba(120,44,45,.24)';c.stroke();
-  }
-  c.restore();
- });
- glow(w*.12,h*.324,92,[[0,'#fff6df'],[.022,'#fff6df'],[.085,'rgba(255,202,147,.42)'],[1,'rgba(255,154,111,0)']]);
- c.save();c.translate(w*.72,h*.276);
- const moon=c.createLinearGradient(-17,-9,17,17);
- moon.addColorStop(0,'#fee8b6');moon.addColorStop(.55,'#bc946b');moon.addColorStop(1,'#332d40');
- c.fillStyle=moon;c.beginPath();c.arc(0,0,17,0,tau);c.fill();c.clip();
- for(let i=0;i<21;i++){
-  c.fillStyle=i%2?'rgba(99,62,40,.21)':'rgba(255,218,177,.23)';
-  c.beginPath();c.ellipse((random()-.5)*30,(random()-.5)*30,2+random()*5,1+random()*2,.45,0,tau);c.fill();
- }
- c.restore();
-}
-
 // One relief and paint sheet per panel design. Large installed panels share both textures.
 const jovianPanelSheets=new Map(),jovianPanelMaterials=new Map();
 function jovianPanelMaterial(color,overhead=false){
@@ -17518,7 +17477,6 @@ function jupiterIntroTick(dt){
   intro.hit++;
  }
  estTick(dt);juiceTick(dt);gfxTick(dt);
- if(skyM)skyM.position.copy(intro.camera.position);
 }
 
 addEventListener('keydown',event=>{

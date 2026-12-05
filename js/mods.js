@@ -1068,7 +1068,9 @@ function conversionGuest(){
    assets:Object.freeze({url,readText:path=>{const asset=file(path);return typeof asset==='string'?asset:decoder.decode(bytes(asset))},applyCamo,loadGLTF}),
    animation:Object.freeze({createClip:createAnimationClip,remapClip:remapAnimationClip,humanoidBoneMap,player:animationPlayer,graph:animationGraph}),
    net:Object.freeze({origins:Object.freeze(origins),openSocket,
-    lobby:()=>lobbyState,openParty:()=>storage('open-party'),send:(value,target)=>storage('lobby-send',value,target),
+    lobby:()=>lobbyState,openParty:()=>storage('open-party'),
+    ...event.data.partyPlay&&{playParty:()=>storage('lobby-play')},
+    send:(value,target)=>storage('lobby-send',value,target),
     onLobby:callback=>netListen('lobby',callback),onMessage:callback=>netListen('message',callback),
     onMatchStart:callback=>netListen('start',callback),onDisconnect:callback=>netListen('disconnect',callback)}),
    load:()=>storage('load'),save:value=>storage('save',value),clearSave:()=>storage('clear'),
@@ -1752,10 +1754,34 @@ async function openConversion(options={}){
    modLobbyBridge?.('open-party');
    parent.postMessage({type:'sd-local-mod-party'},location.protocol==='file:'?'*':location.origin);
   };
-  partyButton.hidden=!canOpenParty;
+  partyButton.hidden=!canOpenParty||stored.multiplayer.customPartyUI===true;
   partyButton.onclick=openParty;
+  let playRequest=0;
+  const pendingPartyPlay=new Map();
+  if(canOpenParty){
+   addEventListener('message',event=>{
+    if(event.source!==parent||event.origin!==(location.protocol==='file:'?'null':location.origin)||
+       event.data?.type!=='sd-local-mod-play-result')return;
+    pendingPartyPlay.get(event.data.request)?.(event.data.result);
+   });
+  }
+  function playParty(){
+   if(party)return Promise.resolve('starting');
+   if(!canOpenParty)return Promise.resolve('solo');
+   return new Promise((resolve,reject)=>{
+    const request=++playRequest;
+    const timer=setTimeout(()=>{
+     pendingPartyPlay.delete(request);
+     reject(Error('Spartan Drill did not respond to the Play request.'));
+    },8000);
+    pendingPartyPlay.set(request,result=>{
+     clearTimeout(timer);pendingPartyPlay.delete(request);resolve(result);
+    });
+    parent.postMessage({type:'sd-local-mod-play',request},location.protocol==='file:'?'*':location.origin);
+   });
+  }
   if(party){
-   if(party.host&&!options.set)bindModLobbyUI().host(set,snapshot,party);
+   if(party.host&&!options.set)await bindModLobbyUI().host(set,snapshot,party);
   }
   function ready(event){
    if(event.source!==frame.contentWindow||event.origin!=='null'||event.data?.type!=='sd-conversion-ready')return;
@@ -1785,6 +1811,11 @@ async function openConversion(options={}){
     if(type==='open-party'){
      if(canOpenParty)openParty();
      channel.port1.postMessage({id:request,value:canOpenParty});
+     return;
+    }
+    if(type==='lobby-play'){
+     try{channel.port1.postMessage({id:request,value:await playParty()})}
+     catch(error){channel.port1.postMessage({id:request,error:error.message})}
      return;
     }
     if(type==='stormfront'&&hasStormfront&&!stormfront){
@@ -1820,7 +1851,8 @@ async function openConversion(options={}){
    addEventListener('pagehide',()=>{modLobby?.close();channel.port1.close();modLobbyBridge=null},{once:true});
    addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
    const {files,...manifest}=pack;
-   frame.contentWindow.postMessage({type:'sd-conversion-start',pack:engine?manifest:{...manifest,files},policy,engine,snapshot,origins,budgetCaps,lobby:modLobby?.state()||null},'*',[channel.port2]);
+   frame.contentWindow.postMessage({type:'sd-conversion-start',pack:engine?manifest:{...manifest,files},policy,engine,snapshot,origins,budgetCaps,
+    partyPlay:!local||options.partyPlay===true,lobby:modLobby?.state()||null},'*',[channel.port2]);
    status.hidden=true;
   }
   addEventListener('message',ready);
@@ -1840,7 +1872,7 @@ const modModeKey=id=>'mod-mode:'+id;
 const modKit = (() => {
  const bases = ['Vehicle Arena','Scripted','Slayer','Team Deathmatch','Capture the Flag','Domination','Hardpoint','Kill Confirmed','Time Attack','Survival','Zombies','One in the Chamber','Gun Game','Objective Course'];
  const surfaces = ['brick','stucco','plank','concrete','asphalt','grass','shingle','tile','metal','sand','rust','cobble','glass','glow'];
- const weaponBases = ['AR','SMG','BR','SG','MG','MP','VA','BP','KTS','RD','HC','AN','OH','SW','LT','PD','MVR','TRB','TUR','VMP','CT','CY','SN','RG','RL','TEA'];
+ const weaponBases = ['AR','SMG','BR','SG','MG','MP','VA','BP','KTS','RD','HC','HCA','AN','OH','SW','LT','PD','MVR','TRB','TUR','VMP','CT','CY','SN','RG','RL','TEA'];
  const id = {type:'string',pattern:'^[a-z][a-z0-9-]{0,31}$'};
  const text = maxLength => ({type:'string',minLength:1,maxLength,pattern:'^[^\\u0000-\\u001f]+$'});
  const num = (minimum,maximum,type='number') => ({type,minimum,maximum});
@@ -2593,7 +2625,7 @@ async function enableInstalledMod(pack){
  const frame=document.createElement('iframe'),snapshot=modProfileSnapshot(),panel=$('#mods-panel');
  const origin=location.protocol==='file:'?'null':location.origin;
  frame.className='party-mod-frame';frame.title=pack.name;
- frame.allow='gamepad *; autoplay *';frame.src='conversion.html#local';
+ frame.allow='gamepad *; autoplay *';frame.src='conversion.html?v=4.1#local';
  const session={frame,pack:stored,close(showLibrary){
   if(localModSession!==session)return;
   localModSession=null;
@@ -2612,11 +2644,25 @@ async function enableInstalledMod(pack){
   if(event.source!==frame.contentWindow||event.origin!==origin||localModSession!==session)return;
   if(event.data?.type==='sd-local-mod-ready'&&!delivered){
    delivered=true;
-   frame.contentWindow.postMessage({type:'sd-local-mod-start',set,snapshot},origin==='null'?'*':origin);
+   frame.contentWindow.postMessage({type:'sd-local-mod-start',set,snapshot,partyPlay:true},origin==='null'?'*':origin);
   }else if(event.data?.type==='sd-local-mod-exit')session.close(true);
   else if(event.data?.type==='sd-local-mod-party'&&stored.multiplayer?.supported&&!partyModLaunch){
    partyStatus(partyActive&&isHost?'Invite your party, then start '+stored.name+'.':null);
    openGameParty();
+  }else if(event.data?.type==='sd-local-mod-play'&&stored.multiplayer?.supported&&Number.isSafeInteger(event.data.request)){
+   const {request}=event.data,reply=result=>{
+    if(localModSession===session)
+     frame.contentWindow.postMessage({type:'sd-local-mod-play-result',request,result},origin==='null'?'*':origin);
+   };
+   if(!partyActive)reply('solo');
+   else if(partyModLaunch||partyModOpening)reply('starting');
+   else if(!isHost||!privatePartyReady()){
+    partyStatus(isHost?'Invite at least one player to start '+stored.name+'.':'Waiting for the party leader to start '+stored.name+'.');
+    openGameParty();reply('waiting');
+   }else startPartyMod().then(started=>{
+    if(!started)openGameParty();
+    reply(started?'starting':'waiting');
+   });
   }
  };
  localModSession=session;
@@ -2671,7 +2717,7 @@ function modPartyReset(){
 function modPartyOpen({id,members,set,host,expected}){
  const frame=document.createElement('iframe');
  frame.className='party-mod-frame';frame.title='Private mod match';
- frame.allow='gamepad *; autoplay *';frame.src='conversion.html#party';
+ frame.allow='gamepad *; autoplay *';frame.src='conversion.html?v=4.1#party';
  const session={id,members,host,expected,set,frame,announced:false,snapshot:modProfileSnapshot()};
  const channels=new Map();
  const emitters=new RelayEvents();
@@ -2794,7 +2840,7 @@ function modAuthorPrompt(){
   'VEHICLE ARENA. A native v4 map with platform:{halfSize:[halfWidth,halfDepth],drop,depth?} and two or more spawns is enough. The deck is at y=0 and uses stock lighting, materials and collision geometry. Use playlist.vehicle:{body:"kart"|"sports-car"|"truck"|"bike",color?,camoFrom:"primary"|"secondary",stats:{size,topSpeed,acceleration,reverseSpeed,steering,traction,brake,mass,restitution,knockback,radius}}. All fields are optional. bots controls solo drivers, scoreLimit sets ring-outs to win and timeSeconds sets the time limit. Native Vehicle Arena uses the existing party with host-authoritative input, collisions, positions, scores and results. Set multiplayer.supported and generate hashes for private play.',
   'NATIVE ROUND SERIES. For Vehicle Arena, add rounds:{maps:["@first","@second"],readySeconds:2,betweenSeconds:2,requireKnockOff:true,modifiers:[{name:"Turbo",stats:{topSpeed:32}}]}. Without requireKnockOff, the last survivor earns the round. Use rounds.roundSeconds for an optional timer; a timeout or a simultaneous elimination awards no point. The engine rotates maps and modifiers, handles spectator cameras, and replicates rounds in private parties. scoreLimit is round wins in this mode. Observe game.modes.currentRound(), game.events.onRoundStart and onRoundEnd. These APIs are additive to the original continuous ring-out mode.',
   'WORLD INTERACTION. Native arena maps accept ramps:[{at:[x,z],size:[width,length],rise:height,risesToward:"north",color:"#667788"}]. Ramps are solid for the stock movement and terrain-ray systems. Use game.world.addZone(center,size,{types:["player","vehicle"],once:false,onEnter,onLeave}) for checkpoints, goals and hazards; zones sample entity positions each tick. Zone events carry zone, name and entity. world.castRay(origin,direction,maxDistance) returns a terrain/collider hit point and distance, or null. world.listMaps() lists stock and pack maps. A Scripted playlist can use world.changeMap(id,{keepObjects:true}) to retain scripted world objects and colliders. Players move to a new spawn and bots reset. onMapChange supplies previous and map. modes.setScoreboard([{id:"player",name:"Player",score:5}]) supplies a custom score table.',
-  'PARTY ENTRY. Private-party-enabled packs can open the trusted Party lobby from the mod shell or call mod.net.openParty() from their own UI. The base game supplies party discovery, package approval and transfer. Scripted modes still define which gameplay state they replicate and use the party transport to send it.',
+  'PARTY ENTRY. Private-party-enabled packs can open the trusted Party lobby with mod.net.openParty(). Set multiplayer.customPartyUI to hide the shell Party button when the mod supplies one. Use await mod.net.playParty() from Play to get "solo" when the player is alone, "starting" when a party match is opening, or "waiting" when the player needs to invite someone or wait for the leader. Scripted modes define and send their own gameplay state.',
   'STOCK UI. launch:{playlist:"playlist-id",hideSelection:true,buttonLabel:"Play"} optionally fixes the arena playlist and hides both stock selectors. In scripts, game.ui.getSurface(id) returns the native home, menu, hud, pause or results root. game.ui.mountSurface(id,element,{replace:true}) hides native controls and displays your own DOM on that surface. It returns an unmount function. Leave the native nodes mounted so the game can update them. Use ui.loadStyle(path), ui.goHome(), ui.openMenu(panel), ui.resume() and game.modes.launch(id)/returnToMenu() to connect custom interactions. Exit mod belongs to the host shell.',
   'STOCK MODELS AND LIGHTING. game.assets.createOperator() makes the equipped operator; createOperator(id) makes a named stock model. game.assets.createWeapon(id) applies the equipped weapon finish. camoMaterial(weaponId,camoId?) returns the actual owned stock material, including animated finishes. Those stock geometries and materials are shared. Render stock models or your own Three.js/GLTF objects using game.world.addObject3D(object,[x,y,z]); despawn detaches them and caller-owned resources stay with the caller. Use entities.setVisual(actorId,object,{offset}), player.setVisual(object,{offset}) or vehicles.setDriverModel(vehicleId,object,[x,y,z]) for custom character appearances. Null clears the override. Player replacement is visible in a third-person or custom camera. Define map.lighting:{sunColor,ambientColor,sunIntensity,ambientIntensity,fogColor,fogNear,fogFar} or change it at runtime with world.setMapSettings (use ambient for ambient intensity). Map lights and world.addLight use the stock renderer.',
   'All source changes are local to the mod session. The active stock progression is paused. Copy the player’s allowed look, loadout and settings from profile or use the mod’s own. Award custom progress to a mod save only. Do not expose private profile fields or implement stock networking.',

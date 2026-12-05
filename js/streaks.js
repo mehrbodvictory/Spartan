@@ -273,16 +273,77 @@ function skDetachModel(model){
  S.remove(model);
  if(model?.userData.chopper)gfxDispose(model);
 }
+const streakChopperTypes=new Set(['achopper','enemy-chopper','overwatch','gunner']);
+function skChopperCrash(model,point,heading){
+ const m=model,mast=m.userData.chopper.main;
+ m.position.copy(point);m.rotation.set(.04,heading,0);S.add(m);
+ m.updateWorldMatrix(true,true);S.attach(mast);
+ const dx=Math.sin(heading),dz=Math.cos(heading);
+ const scorched=new Set();
+ m.traverse(node=>{if(node.isMesh&&node.material?.color)scorched.add(node.material.color)});
+ for(const color of scorched)color.multiplyScalar(.64);
+ SK.chopperWrecks.push({m,mast,dx:dx*5,dz:dz*5,vy:-1.4,time:0,settle:0,trail:0,
+  rotorX:dx*8+dz*5,rotorZ:dz*8-dx*5,rotorY:3.6,roll:dx<0?-1:1,mastLanded:false});
+ JX.explode?.(point,{R:4.2,c:0xffa249});
+ burst(point,24,0xff9940,10,.73,.31);
+ burst(point,9,0x342f32,3,1.2,.43);
+ noise(.29,810,.18);
+}
+function skChopperCrashSync(o,m,point,heading){
+ if(netOn&&o.uid)netSend({t:'skx',fx:'chopper',u:o.uid,m:m.userData.mid,x:point.x,y:point.y,z:point.z,ry:heading,sc:m.scale.x});
+}
+function skChopperCrashTick(dt){
+ for(let i=SK.chopperWrecks.length-1;i>=0;i--){
+  const w=SK.chopperWrecks[i],p=w.m.position,blade=w.mast.position;w.time+=dt;w.trail-=dt;
+  if(!w.mastLanded){
+   w.rotorY-=14*dt;blade.x+=w.rotorX*dt;blade.y+=w.rotorY*dt;blade.z+=w.rotorZ*dt;
+   w.mast.rotation.x+=dt*4;w.mast.rotation.y+=dt*19;w.mast.rotation.z+=dt*3;
+   const ground=MAPS[sel.map].groundHeight?.(blade.x,blade.z)??0;
+   if(blade.y<ground+.13){blade.y=ground+.13;w.mastLanded=true;burst(blade,5,0xcaa577,3,.25,.11)}
+  }
+  if(!w.settle){
+   w.vy-=13.5*dt;
+   const delta=V(w.dx*dt,w.vy*dt,w.dz*dt),speed=delta.length();
+   const distance=speed?castW(p,delta.clone().multiplyScalar(1/speed),speed+.46):1;
+   const ground=MAPS[sel.map].groundHeight?.(p.x,p.z)??0;
+   p.addScaledVector(delta,Math.min(1,Math.max(0,distance-.45)/Math.max(.001,speed)));
+   w.m.rotation.y+=dt*(.56+w.time*.32)*w.roll;
+   w.m.rotation.x+=dt*.81;w.m.rotation.z+=dt*(.9+w.time*.37)*w.roll;
+   if(distance<speed+.45||p.y<=ground+.52||w.time>6){
+    w.settle=dt;
+    p.y=Math.max(p.y,ground+.43);
+    w.m.rotation.x=.12;w.m.rotation.z=1.17*w.roll;
+    JX.explode?.(p,{R:6.8,c:0xff8231});
+    burst(p,33,0xffa64c,11,.92,.39);burst(p,19,0x443d3b,4,1.8,.55);
+    noise(.67,386,.27);
+   }
+  }else w.settle+=dt;
+  if(w.trail<=0){
+   const at=p.clone();at.y+=w.settle?.65:.12;
+   burst(at,w.settle?3:4,0x3c3938,2.6,w.settle?1.72:1.19,w.settle?.48:.32);
+   if(w.settle<1.7)burst(at,w.settle?2:1,0xff963f,4,.37,.16);
+   w.trail=w.settle?.13:.05;
+  }
+  if(w.settle>3.5||w.time>9){
+   skDetachModel(w.m);S.remove(w.mast);gfxDispose(w.mast);SK.chopperWrecks.splice(i,1);
+  }
+ }
+}
+
 function skAdd(o){o.m.position.set(o.x,o.y,o.z);S.add(o.m);o.t=o.life||60;SK.objs.push(o);return o}
-function skRemove(o,boomFx){const i=SK.objs.indexOf(o);if(i>=0)SK.objs.splice(i,1);skDetachModel(o.m);if(o.end)try{o.end(o)}catch(e){}if(boomFx){burst(V(o.x,o.y+.5,o.z),26,0xff9a30,7,.8,.3);burst(V(o.x,o.y+.5,o.z),14,0x333333,3,1,.5);noise(.4,500,.2)}}
+function skRemove(o,boomFx,keepModel=false){const i=SK.objs.indexOf(o);if(i>=0)SK.objs.splice(i,1);if(!keepModel)skDetachModel(o.m);if(o.end)try{o.end(o)}catch(e){}if(boomFx){burst(V(o.x,o.y+.5,o.z),26,0xff9a30,7,.8,.3);burst(V(o.x,o.y+.5,o.z),14,0x333333,3,1,.5);noise(.4,500,.2)}}
 /* bots shoot streak assets they can see */
 function skBotsAttack(o,dt){if(!o.hp||o.inv||o.hostile||SK.empT>0&&o.elec)return;let dmg=0;for(const b of foes()){if(b.stun>0)continue;const d=Math.hypot(b.x-o.x,b.z-o.z);if(d>(o.air?26:30)||!navLos(b.x,b.z,o.x,o.z))continue;let f=1;if(o.shield){const a=Math.atan2(b.x-o.x,b.z-o.z),df=Math.abs(((a-o.face+Math.PI*3)%(Math.PI*2))-Math.PI);f=df>2.3?.12:1}dmg+=(o.air?1.1:3.2)*f}
  if(dmg){o.hp-=dmg*dt;if(o.hp<=0){feed('Enemy destroyed your '+(o.n||'streak'));skDestroyAsset(o)}}}
 /* enemy air support: a hostile helicopter now and then. Flak Guns stop new ones, EMP / PAL / gunships / rockets bring them down. */
 function skEnemyAir(){const m=skModel('enemy-chopper');m.scale.setScalar(.8);const a=Math.random()*6.28;const e={m,x:Math.cos(a)*40,y:17,z:Math.sin(a)*40,hp:650,mhp:650,ang:a,t:60,cd:1};m.position.set(e.x,e.y,e.z);S.add(m);SK.ea.push(e);msg('Enemy chopper inbound',2);beep(180,.4,'sawtooth',.08)}
-function skEaDie(e){const i=SK.ea.indexOf(e);if(i<0)return;SK.ea.splice(i,1);skDetachModel(e.m);burst(V(e.x,e.y,e.z),40,0xff9a30,9,1,.4);noise(.6,300,.25);feed('You ▸ Enemy chopper destroyed');if(typeof popup=='function')popup('CHOPPER DOWN','+300')}
+function skEaDie(e){
+ const i=SK.ea.indexOf(e);if(i<0)return;
+ SK.ea.splice(i,1);skChopperCrash(e.m,V(e.x,e.y,e.z),e.m.rotation.y);
+ feed('You ▸ Enemy chopper destroyed');if(typeof popup==='function')popup('CHOPPER DOWN','+300');
+}
 function skEaTick(dt){if(!run||mode=='Zombies')return;SK.eaT-=dt;if(SK.eaT<=0){SK.eaT=75+Math.random()*50;if(SK.flakT<=0&&SK.ea.length<1&&foes().length>2)skEnemyAir()}
- for(let i=SK.ea.length-1;i>=0;i--){const e=SK.ea[i];e.t-=dt;if(SK.empT>0){e.hp-=400*dt}if(e.hp<=0){skEaDie(e);continue}if(e.t<=0||SK.flakT>0&&Math.random()<dt*.35){skDetachModel(e.m);SK.ea.splice(i,1);continue}
+ for(let i=SK.ea.length-1;i>=0;i--){const e=SK.ea[i];e.t-=dt;if(SK.empT>0){e.hp-=400*dt}if(e.hp<=0||SK.flakT>0&&Math.random()<dt*.35){skEaDie(e);continue}if(e.t<=0){skDetachModel(e.m);SK.ea.splice(i,1);continue}
   e.ang+=dt*.35;e.x+=(P.x+Math.cos(e.ang)*26-e.x)*Math.min(1,dt*.6);e.z+=(P.z+Math.sin(e.ang)*26-e.z)*Math.min(1,dt*.6);e.y=17+Math.sin(SK.t*.8)*1.2;e.m.position.set(e.x,e.y,e.z);e.m.rotation.y=Math.atan2(P.x-e.x,P.z-e.z);skSpinChopper(e.m,dt);
   e.cd-=dt;if(e.cd<=0&&!P.dead&&Math.hypot(P.x-e.x,P.z-e.z)<44&&navLos(e.x,e.z,P.x,P.z)){e.cd=.7;skLine(V(e.x,e.y-.6,e.z),V(P.x+(Math.random()-.5)*2,1.2,P.z+(Math.random()-.5)*2),0xff6a40,.08);if(Math.random()<.55)hurt(7)}}}
 /* the player's own bullets hit enemy air as well */
@@ -372,6 +433,10 @@ function skBlastTargets(point,blast){
  }
 }
 function skDestroyAsset(o){
+ if(o.m.userData.chopper){
+  const point=o.m.position.clone(),heading=o.m.rotation.y;
+  skRemove(o,false,true);skChopperCrash(o.m,point,heading);skChopperCrashSync(o,o.m,point,heading);return;
+ }
  if(o.id!=='uav'&&o.id!=='advuav'){skRemove(o,true);return}
  const point=o.m.position.clone(),heading=o.m.rotation.y;
  skRemove(o,false);skUavWreck(point,o.m,heading);
@@ -379,6 +444,7 @@ function skDestroyAsset(o){
  if(netOn&&!o.hostile)netSend({t:'skx',x:point.x,y:point.y,z:point.z,fx:'uav',u:o.uid,ry:heading});
 }
 function skDamageTarget(kind,asset,damage){
+ if(!Number.isFinite(damage)||damage<=0)return;
  damage=Math.max(1,Math.min(400,Math.round(damage)));
  if(kind==='remoteStreak'){
   netSend({t:'skh',to:asset.own,u:asset.u,d:damage});
@@ -390,6 +456,7 @@ function skDamageTarget(kind,asset,damage){
    else skDestroyAsset(asset);
   }
  }
+ streakHitPending=true;
 }
 const guidedLockTime=.30, guidedLockHud=$('#streak-lock');
 function skGuidedCandidate(origin,direction,preferred){
@@ -411,7 +478,7 @@ function skGuidedCandidate(origin,direction,preferred){
 }
 function skGuidedAim(dt){
  if(cw()?.k!=='LO'||P.dead||paused||over||SK.rc||SK.tablet||breachCombatLocked()){
-  SK.lock=null;guidedLockHud.hidden=true;return;
+  SK.lock=null;guidedLockHud.hidden=true;for(const w of SK.chopperWrecks){skDetachModel(w.m);S.remove(w.mast);gfxDispose(w.mast)}SK.chopperWrecks.length=0;return;
  }
  const previous=SK.lock,target=skGuidedCandidate(vrOrg()||C.position,aimDir(),previous?.target.asset);
  const age=target?(target.asset===previous?.target.asset?previous.age+dt:dt):0;
@@ -478,17 +545,17 @@ function skRadar(dot,pt,c){for(const b of bots){if(!b.al)continue;if(ally(b)){do
  if(SK.uavT>0&&SK.advT<=0){for(const p of SK.ping){const age=SK.t-p.t,a=Math.max(0,1-age/4.2);if(a<=0)continue;c.globalAlpha=a;dot(p.x,p.z,'#ff5a3a',3);c.globalAlpha=1}}
 }
 /* ---------- remote control / gunner camera ---------- */
-function rcStart(r){if(SK.rc)return false;r.t=r.t||25;r.hy=yaw;r.hp=pitch;r.fireT=0;if(r.m&&r.id=='dcvt')S.add(r.m);SK.rc=r;SK.trp=combatTrigger();msg(r.hint||'Remote control',2.5);if(typeof haptic=='function')haptic(.3,100,.4,'both');return true}
-function rcEnd(why){const r=SK.rc;if(!r)return;SK.rc=null;if(r.m)S.remove(r.m);if(r.end)try{r.end(r)}catch(e){}gun.visible=true;C.rotation.order='YXZ';const e=$('#rcv');if(e)e.style.display='none';if(why)msg(why,1.5)}
+function rcStart(r){if(SK.rc)return false;r.t=r.t||25;r.hy=yaw;r.hp=pitch;r.fireT=0;if(r.m&&(r.id==='dcvt'||r.gunnerHeli))S.add(r.m);SK.rc=r;SK.trp=combatTrigger();msg(r.hint||'Remote control',2.5);if(typeof haptic=='function')haptic(.3,100,.4,'both');return true}
+function rcEnd(why,keepModel=false){const r=SK.rc;if(!r)return;SK.rc=null;if(r.m&&!keepModel)skDetachModel(r.m);if(r.end)try{r.end(r)}catch(e){}gun.visible=true;C.rotation.order='YXZ';const e=$('#rcv');if(e)e.style.display='none';if(why)msg(why,1.5)}
 function rcTick(dt){const r=SK.rc;if(!r)return;if(P.dead||SK.empT>0&&r.elec){rcEnd(P.dead?'':'Signal lost');return}r.t-=dt;const fire=combatTrigger(),edge=fire&&!SK.trp;SK.trp=fire;
  /* heading follows where the player looks, limited by the turn rate */
  if(r.turn){const dy=Math.atan2(Math.sin(yaw-r.hy),Math.cos(yaw-r.hy)),dp=cl(pitch+(r.bias||0),-1.5,1.2)-r.hp,mx=r.turn*dt;r.hy+=cl(dy,-mx,mx);r.hp+=cl(dp,-mx,mx)}else{r.hy=yaw;r.hp=pitch}
  try{r.tick(r,dt,edge)}catch(e){rcEnd('Link lost')}if(!SK.rc)return;if(r.t<=0){if(r.expire)r.expire(r);if(SK.rc===r)rcEnd('Out of time')}
  const e=$('#rcv');if(e){e.style.display='block';e.innerHTML=`<b>${r.n||'REMOTE'}</b> <span>${Math.max(0,Math.ceil(r.t))}s</span><small>${r.hint||''}</small>`}}
-function skCam(){const r=SK.rc;if(!r)return;gun.visible=false;if(r.m){r.m.position.set(r.x,r.y,r.z);r.m.rotation.set(-r.hp*.6,r.hy+Math.PI,0)}
+function skCam(){const r=SK.rc;if(!r)return;gun.visible=false;if(r.m&&!r.gunnerHeli){r.m.position.set(r.x,r.y,r.z);r.m.rotation.set(-r.hp*.6,r.hy+Math.PI,0)}
  const cp=r.cam?r.cam(r):V(r.x,r.y,r.z);C.position.copy(cp);C.rotation.order='YXZ';C.rotation.set(r.camPitch!=null?r.camPitch:r.hp,r.hy,0)}
 /* ---------- tick ---------- */
-function skTick(dt){SK.t+=dt;skUavTick(dt);skTabletTick();skGuidedAim(dt);skGuidedTick(dt);for(const k of['uavT','advT','prT','cuavT','empT','flakT'])if(SK[k]>0)SK[k]-=dt;
+function skTick(dt){SK.t+=dt;skUavTick(dt);skChopperCrashTick(dt);skTabletTick();skGuidedAim(dt);skGuidedTick(dt);for(const k of['uavT','advT','prT','cuavT','empT','flakT'])if(SK[k]>0)SK[k]-=dt;
  if(SK.uavT>0&&SK.advT<=0){SK.pingT-=dt;if(SK.pingT<=0){SK.pingT=4;SK.ping=foes().map(b=>({x:b.x,z:b.z,t:SK.t}))}}
  for(const b of bots){if(!b.al)continue;b.mvs=Math.hypot(b.x-(b._lx==null?b.x:b._lx),b.z-(b._lz==null?b.z:b._lz))/Math.max(dt,.001);b._lx=b.x;b._lz=b.z}
  if(SK.cuavT>0){SK.cj=(SK.cj||0)-dt;if(SK.cj<=0){SK.cj=.45;for(const b of foes())b.cd=Math.max(b.cd||0,.4)}}
@@ -554,14 +621,15 @@ function skBuildTablet(canvas){
 function skTabletOpen(){
  if(SK.tablet||!run||over||P.dead)return false;
  const bounds=MAPS[sel.map].tb||[-H,-H,H,H],x=cl(P.x-Math.sin(yaw)*10,bounds[0],bounds[2]),z=cl(P.z-Math.cos(yaw)*10,bounds[1],bounds[3]);
- const canvas=document.createElement('canvas'),base=document.createElement('canvas'),W=640,scale=W/(2*H);
+ const canvas=document.createElement('canvas'),base=document.createElement('canvas'),W=640;
  canvas.width=canvas.height=base.width=base.height=W;
  const model=skBuildTablet(canvas),vr=R.xr.isPresenting;
  (vr?S:viewRig).add(model.rig);model.rig.visible=false;
  SK.tablet={x,z,angle:-yaw-Math.PI/2,bounds,base,model,vr,opened:t0,stowing:null,confirmHeld:true,cancelHeld:true};
  releaseArenaInput();cancelReload();mvReset();actAds(0);
  document.body.classList.add('aiming-airstrike');
- drawMapBase(base.getContext('2d'),W,MAPS[sel.map],x=>(x+H)*scale,z=>(z+H)*scale,scale);
+ const atlas=radarAtlas(false),inset=(atlas.extent-H)*atlas.canvas.width/(atlas.extent*2),span=atlas.canvas.width-inset*2;
+ base.getContext('2d').drawImage(atlas.canvas,inset,inset,span,span,0,0,W,W);
  skTabletDraw();
  snd({n:[[.18,'bandpass',840,.11,0,.7,.9],[.09,'highpass',2780,.085,.12]],o:[['triangle',440,560,.14,.043,.22]]});
  return true;
@@ -792,7 +860,7 @@ function skMissile(o){return rcStart(Object.assign({elec:1,turn:1.2,spd:30,hint:
 function skDrone(o){return rcStart(Object.assign({elec:1,turn:2.6,hint:'Mouse steer · W forward · LMB detonate',missiles:0,cd:0,tick(r,dt,edge){const v=key.KeyW?10:key.KeyS?-4:3,d=V(-Math.sin(r.hy)*Math.cos(r.hp),Math.sin(r.hp),-Math.cos(r.hy)*Math.cos(r.hp)),st=Math.abs(v)*dt;const t=castW(V(r.x,r.y,r.z),d.clone().multiplyScalar(Math.sign(v)||1),st+.5);if(t>st+.4){r.x+=d.x*v*dt;r.y+=d.y*v*dt;r.z+=d.z*v*dt}r.y=Math.max(skGnd(r.x,r.z)+.5,Math.min(30,r.y));r.x=cl(r.x,-H+1,H-1);r.z=cl(r.z,-H+1,H-1);r.cd-=dt;
    if(r.missiles){if(edge&&r.cd<=0&&r.missiles>0){r.cd=.45;r.missiles--;const mm=skM('knight',.25),dd=d.clone();mm.position.set(r.x,r.y-.3,r.z);S.add(mm);skAdd({id:'mm',n:'GildedBird',m:mm,x:r.x,y:r.y-.3,z:r.z,life:2.2,vx:dd.x*32,vy:dd.y*32,vz:dd.z*32,tick(o,dt){const tt=castW(V(o.x,o.y,o.z),V(o.vx,o.vy,o.vz).normalize(),32*dt+.4);o.x+=o.vx*dt;o.y+=o.vy*dt;o.z+=o.vz*dt;mm.lookAt(o.x+o.vx,o.y+o.vy,o.z+o.vz);if(tt<32*dt+.4||o.y<=skGnd(o.x,o.z)+.2){skBlast(V(o.x,Math.max(.3,o.y),o.z),3.4,92,'GildedBird',true);skRemove(o,false)}}});beep(700,.12,'sawtooth',.05)}if(r.missiles<=0&&r.cd<=0&&!r.out){r.out=1;r.t=Math.min(r.t,2)}}
    else if(edge){skBlast(V(r.x,r.y,r.z),r.R||5.5,r.dmg||140,r.n);rcEnd()}},expire(r){if(!r.missiles)skBlast(V(r.x,r.y,r.z),r.R||5.5,r.dmg||140,r.n)},cam(r){return V(r.x,r.y,r.z)}},o))}
-function skGunner(o){return rcStart(Object.assign({elec:0,fireT:0,hint:'Aim with the mouse · LMB fire',tick(r,dt,edge){r.ang=(r.ang||0)+dt*.25;r.x=Math.cos(r.ang)*r.orbit;r.z=Math.sin(r.ang)*r.orbit;r.fireT-=dt;r.shoot(r,dt,edge)},cam(r){return V(r.x,r.y,r.z)}},o))}
+function skGunner(o){return rcStart(Object.assign({elec:0,fireT:0,hint:'Aim with the mouse · LMB fire',tick(r,dt,edge){r.ang=(r.ang||0)+dt*.25;r.x=Math.cos(r.ang)*r.orbit;r.z=Math.sin(r.ang)*r.orbit;if(r.gunnerHeli){r.m.position.set(r.x,r.y+1.67,r.z);r.m.rotation.y=-r.ang;skSpinChopper(r.m,dt)}r.fireT-=dt;r.shoot(r,dt,edge)},cam(r){return V(r.x,r.y,r.z)}},o))}
 function skGunFire(r,dmg,R,quiet,iv,name){if(r.fireT>0)return;r.fireT=iv;const o=V(r.x,r.y,r.z),d=V(-Math.sin(r.hy)*Math.cos(r.hp),Math.sin(r.hp),-Math.cos(r.hy)*Math.cos(r.hp)),t=Math.min(160,castW(o,d,160)),p=o.clone().add(d.clone().multiplyScalar(t));p.y=Math.max(.3,p.y);skLine(o.clone().add(V(.5,-1,0)),p,0xffe080,.06);skBlast(p,R,dmg,name,quiet)}
 /* ---------- the streaks ---------- */
 var SKB={
@@ -826,7 +894,7 @@ var SKB={
  napalm(){skFly({model:'napalm',sc:1.4,alt:38,spd:42,iv:.5,spread:2,R:3,d:40,nap:1,fr:4.8,name:'Napalm Strike',n:1});msg('Napalm Strike inbound',2)},
  dogs(){for(let i=0;i<4;i++)skDog('dogs','Attack Dog',40,55,1);msg('Attack Dogs released',2)},
  achopper(){skHeli({id:'achopper',n:'Attack Chopper',model:'achopper',sc:1,hp:420,dmg:15,iv:.3,life:50,orbit:22,hy:13});msg('Attack Chopper inbound',2)},
- gunner(){skGunner({n:'CHOPPER GUNNER',x:0,y:42,z:20,orbit:20,t:30,hint:'Aim with the mouse · LMB fire 30mm',shoot(r,dt){if(combatTrigger())skGunFire(r,16,2,true,.09,'Chopper Gunner')}})},
+ gunner(){skGunner({n:'CHOPPER GUNNER',gunnerHeli:true,airHP:740,m:skM('gunner',1),x:0,y:42,z:20,orbit:20,t:30,hint:'Aim with the mouse · LMB fire 30mm',shoot(r,dt){if(combatTrigger())skGunFire(r,16,2,true,.09,'Chopper Gunner')}})},
  dc260(){skGunner({n:'DC-260',x:0,y:60,z:25,orbit:24,t:38,w:2,hint:'1: 105mm  2: 40mm  3: 25mm · LMB fire',shoot(r,dt){if(key.Digit1)r.w=0;else if(key.Digit2)r.w=1;else if(key.Digit3)r.w=2;if(combatTrigger()){if(r.w==0)skGunFire(r,260,9,false,2.2,'DC-260 105mm');else if(r.w==1)skGunFire(r,100,3.8,false,.55,'DC-260 40mm');else skGunFire(r,15,1.7,true,.07,'DC-260 25mm')}r.hint=['105mm','40mm','25mm'][r.w]+' selected · keys 1/2/3'}})},
  overwatch(){skHeli({id:'overwatch',n:'Overwatch',model:'overwatch',sc:.7,hp:360,dmg:13,iv:.22,life:46,follow:1,orbit:9,hy:8,rng:42,spd:.5});msg('Overwatch inbound',2)},
  tolv(){skFly({model:'tolv',sc:.9,alt:36,spd:44,iv:.45,spread:3,R:6,d:160,name:'TOLV Planet',n:1,after(){skHeli({id:'tolv',n:'TOLV Planet',model:'tolv',sc:.8,hp:320,dmg:15,iv:.24,life:30,follow:0,orbit:10,hy:18,spd:.25,rng:48})}});msg('TOLV Planet inbound',2)},
@@ -881,7 +949,7 @@ try{ldRender()}catch(e){}
    explosions are shown to everybody, and the NUKE is announced to the whole lobby and ends the match for everyone. Rocket Launcher and RayGun deal extra damage to streaks. ---------- */
 var NUKE_BY=0;
 var skMul=w=>(w?.k==='RG'?3.5:w?.k==='RL'?4:1)*(w?.streakDamage??1);
-SK.uid=0;SK.gh={};SK.guided=[];SK.lock=null;SK.wrecks=[];SK.enemyUav=24;SK.tablet=null;SK.na=0;SK.nk=0;
+SK.uid=0;SK.gh={};SK.guided=[];SK.chopperWrecks=[];SK.lock=null;SK.wrecks=[];SK.enemyUav=24;SK.tablet=null;SK.na=0;SK.nk=0;
 {const _sm=skModel;skModel=function(id){const g=_sm.apply(this,arguments);if(g&&g.userData)g.userData.mid=id;return g}}
 {const _a=skAdd;skAdd=function(o){const r=_a.apply(this,arguments);if(r&&!r.uid)r.uid=++SK.uid;return r}}
 function skNetSend(dt){if(!netOn||!run||over)return;SK.na+=dt;if(SK.na<.1)return;SK.na=0;const l=[],mid=m=>m.userData&&m.userData.mid;
@@ -890,7 +958,8 @@ function skNetSend(dt){if(!netOn||!run||over)return;SK.na+=dt;if(SK.na<.1)return
  const r=SK.rc;
  if(r?.m&&mid(r.m)){
   r.uid??=++SK.uid;r.hp??=210;
-  l.push([r.uid,mid(r.m),+r.x.toFixed(1),+r.y.toFixed(1),+r.z.toFixed(1),+(r.hy||0).toFixed(2),+r.m.scale.x.toFixed(2),1]);
+  const at=r.gunnerHeli?r.m.position:r,heading=r.gunnerHeli?r.m.rotation.y:(r.hy||0);
+  l.push([r.uid,mid(r.m),+at.x.toFixed(1),+at.y.toFixed(1),+at.z.toFixed(1),+heading.toFixed(2),+r.m.scale.x.toFixed(2),1]);
  }
  for(const {m,uid} of SK.guided)l.push([uid,'guided-rocket',+m.position.x.toFixed(1),+m.position.y.toFixed(1),+m.position.z.toFixed(1),+m.rotation.y.toFixed(2),.74,0]);
  if(l.length||SK.netObjects)netSend({t:'sko',l:l.slice(0,36)});
@@ -904,23 +973,33 @@ function skNetObjs(d){if(d.id==myId||!run||over||mode=='Zombies'||!Array.isArray
   if(!g){let m;try{m=skModel(mid)}catch(e){continue}m.scale.setScalar(sc||1);m.position.set(x,y,z);S.add(m);let rad=1;try{rad=Math.max(.8,Math.min(5,new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).length()*.45))}catch(e){}g=SK.gh[k]={m,id:mid,own:d.id,u,rad,aerial:mid==='uav'||mid==='advuav'}}
   g.tx=x;g.ty=y;g.tz=z;g.ry=ry;g.t=now;g.hp=hp}
  for(const k in SK.gh)if(k.startsWith(d.id+':')&&!seen.has(k))skGhostDrop(k,true)}
-function skGhostDrop(k,fx){const g=SK.gh[k];if(!g)return;if(fx&&g.hp&&!g.aerial)burst(g.m.position.clone(),18,0xff9a30,6,.7,.25);skDetachModel(g.m);delete SK.gh[k]}
+function skGhostDrop(k,fx){const g=SK.gh[k];if(!g)return;if(fx&&g.hp&&!g.aerial&&!g.m.userData.chopper)burst(g.m.position.clone(),18,0xff9a30,6,.7,.25);skDetachModel(g.m);delete SK.gh[k]}
 function skGhostTick(dt){const now=performance.now(),k=Math.min(1,dt*10);for(const key in SK.gh){const g=SK.gh[key];if(now-g.t>1600){skGhostDrop(key,false);continue}const p=g.m.position;p.x+=(g.tx-p.x)*k;p.y+=(g.ty-p.y)*k;p.z+=(g.tz-p.z)*k;g.m.rotation.y=g.ry;skSpinChopper(g.m,dt)}}
 function skGhostClear(){for(const k in SK.gh)skGhostDrop(k,false)}
 function skNetHit(d){if(d.to!=myId||!run)return;const object=SK.objs.find(x=>x.uid===d.u),plane=SK.air.find(x=>x.uid===d.u),remote=SK.rc?.uid===d.u?SK.rc:null;
- const o=object||plane||remote;
- if(!o||!(o.hp>0)||o.inv)return;
- o.hp-=Math.max(0,Math.min(400,+d.d||0));
- if(o.hp>0)return;
+ const o=object||plane||remote,hp=remote?.gunnerHeli?'airHP':'hp';
+ if(!o||!(o[hp]>0)||o.inv)return;
+ o[hp]-=Math.max(0,Math.min(400,+d.d||0));
+ if(o[hp]>0)return;
  feed((names[d.id]||'An enemy')+' destroyed your '+(o.n||'streak'));
  if(object){skDestroyAsset(o);return}
  const point=o.m.position.clone();
+ if(remote?.gunnerHeli){
+  const heading=o.m.rotation.y;
+  rcEnd('Chopper destroyed',true);skChopperCrash(o.m,point,heading);skChopperCrashSync(o,o.m,point,heading);return;
+ }
  if(plane){S.remove(o.m);SK.air.splice(SK.air.indexOf(o),1)}
  else rcEnd('Streak destroyed');
  skGuidedFx(point);
  if(netOn)netSend({t:'skx',fx:'guided',x:point.x,y:point.y,z:point.z});}
 function skNetFx(d){if(d.id==myId||!run)return;const p=V(d.x,d.y,d.z);
  if(d.fx==='uav'){const key=d.id+':'+d.u,g=SK.gh[key];if(g){delete SK.gh[key];skUavWreck(p,g.m,d.ry||0)}else skUavWreck(p,null,d.ry||0);return}
+ if(d.fx==='chopper'){
+  if(!streakChopperTypes.has(d.m)||!netInteger(d.u)||!Number.isFinite(d.ry)||!Number.isFinite(d.sc)||d.sc<=0||d.sc>2.2)return;
+  const key=d.id+':'+d.u,g=SK.gh[key],model=g?.m?.userData.chopper?g.m:skM(d.m,d.sc);
+  if(g){if(model!==g.m)skDetachModel(g.m);delete SK.gh[key]}
+  skChopperCrash(model,p,d.ry);return;
+ }
  if(d.fx==='precision'){skPrecisionFx(p);return}
  if(d.fx==='guided'){skGuidedFx(p);return}
  burst(p,16,0xffa040,6,.6,.25);const dist=p.distanceTo(C.position);if(dist<70)noise(.4,500,.2*Math.max(0,1-dist/70))}
@@ -998,6 +1077,7 @@ var HOLD={
  SG:{i:[.02,-.01,.03,.04,-.05,.03],b:[.004,.003,.7],m:.7,s:[0,0,-.02,.35,.1,-.1],d:[0,-.35,.2,.9,0,0,.65],k:[.2,.03,.06,.14,.1,8]},
  CY:{i:[.025,-.02,.05,.05,0,0],b:[.006,.004,.55],m:.6,s:[.02,-.03,0,.2,-.1,.1],d:[.1,-.4,.2,.8,-.2,.1,.75],k:[.11,.04,.05,.08,.6,9]},
  CT:{i:[-.028,-.042,.05,.015,.018,-.012],b:[.0015,.001,1.8],m:.8,s:[.012,-.005,.025,.19,-.035,.045],d:[.025,-.17,.055,.42,-.10,.10,.24],k:[.13,0,.017,.066,.17,19]},
+ HCA:{i:[-.035,.025,.065,.038,.027,-.045],b:[.0025,.0017,1.1],m:.72,s:[-.01,-.027,.014,.31,-.06,.065],d:[.023,-.21,.093,.61,-.14,.082,.39],k:[.33,.02,.078,.155,.29,9.2]},
  AN:{i:[-.042,.043,.069,.033,.024,-.032],b:[.0025,.0018,1.35],m:.87,s:[-.025,-.03,.04,.36,-.12,.06],d:[.012,-.16,.045,.41,-.15,.07,.33],k:[.18,.019,.037,.055,.22,17]},
  MG:{i:[-.03,.045,.09,.04,.04,0],b:[.002,.0015,1.5],m:.8,s:[-.01,.04,0,.5,.1,0],d:[.02,-.3,.12,1,.1,0,.34],k:[.3,.02,.05,.14,.3,16]},
  MP:{i:[-.025,.05,.09,0,-.04,.05],b:[.0022,.002,2],m:1.2,s:[-.02,.03,0,.45,-.2,.2],d:[.05,-.25,.1,.7,-.3,.2,.24],k:[.05,.03,.05,.02,1,19]},
@@ -1010,7 +1090,7 @@ var HOLD={
  FT:{i:[.02,-.02,.04,.04,0,0],b:[.005,.004,1],m:.8,s:[.01,-.02,0,.1,-.05,.05],d:[.08,-.35,.15,.7,-.2,.1,.6],k:[.015,.01,.02,.01,.8,16]}};
 var HOLD3={AR:[0,0,0,0,.12,-.05,-.03,.008,1.1],MVR:[-.01,0,.02,0,.2,-.08,-.04,.01,.8],TRB:[0,0,-.01,.02,.1,.05,-.03,.008,1.3],TUR:[0,0,-.01,.02,.12,.08,-.03,.007,1.5],SMG:[.01,.02,0,-.05,.15,.2,-.02,.006,1.6],VMP:[.015,.02,0,-.08,.2,.25,-.02,.006,1.4],
  BR:[0,0,.02,0,.14,-.04,-.03,.01,.75],SG:[.01,0,.06,.03,.28,-.1,-.04,.01,.7],CY:[-.01,.01,.08,0,.32,-.12,-.05,.012,.55],CT:[.03,.05,.12,-.02,.3,0,.02,.004,1.8],MG:[.03,.06,.1,0,.3,0,.02,.004,1.5],
- AN:[.022,.039,.076,-.015,.26,.016,-.022,.005,1.45],MP:[.03,.05,.04,.06,.25,.1,0,.005,2],RG:[.02,.04,0,-.08,.1,.12,-.02,.008,2.4],SN:[-.01,0,.04,0,.3,-.05,-.04,.012,.6],RL:[.02,-.02,.1,0,.4,-.15,-.06,.014,.5],MNG:[-.01,.01,.08,0,.3,-.1,-.05,.012,.6],GL:[.02,-.02,.1,0,.35,-.12,-.05,.012,.6],FT:[0,0,.05,0,.2,-.05,-.03,.01,1]};
+ HCA:[.027,.049,.091,-.018,.32,-.035,-.027,.005,1.1],AN:[.022,.039,.076,-.015,.26,.016,-.022,.005,1.45],MP:[.03,.05,.04,.06,.25,.1,0,.005,2],RG:[.02,.04,0,-.08,.1,.12,-.02,.008,2.4],SN:[-.01,0,.04,0,.3,-.05,-.04,.012,.6],RL:[.02,-.02,.1,0,.4,-.15,-.06,.014,.5],MNG:[-.01,.01,.08,0,.3,-.1,-.05,.012,.6],GL:[.02,-.02,.1,0,.35,-.12,-.05,.012,.6],FT:[0,0,.05,0,.2,-.05,-.03,.01,1]};
 function hold3(b,run,id,dt){const T=HOLD3[b.wk]||HOLD3.AR;b.hr=(b.hr||0)+((run?1:0)-(b.hr||0))*(1-Math.exp(-dt*9));const br=Math.sin(t0*T[8]+id)*T[7]*(1-.6*b.hr);
  return[0,T[0]+br*.5+b.hr*T[6],T[1],T[2]+b.hr*T[4]+br*.8,Math.sin(t0*T[8]*.5+id)*T[7]*.4,T[3]+b.hr*T[5]]}
 var HA={t:9,w:'',kx:[0,0,0,0],kv:[0,0,0,0]};

@@ -105,10 +105,10 @@ const modPackages=(()=>{
   if(mode==='total-conversion'&&!pack.entry&&!pack.engine?.page)throw Error('A total conversion needs its own entry or engine.page.');
   if(multiplayer!==undefined){
    if(!plain(multiplayer)||typeof multiplayer.supported!=='boolean')throw Error('multiplayer.supported must be true or false.');
-   const {minPlayers=1,maxPlayers=16,requiredOnAllClients,serverAuthoritative}=multiplayer;
+  const {minPlayers=1,maxPlayers=16,requiredOnAllClients,serverAuthoritative,customPartyUI}=multiplayer;
    if(!Number.isInteger(minPlayers)||!Number.isInteger(maxPlayers)||minPlayers<1||maxPlayers>16||minPlayers>maxPlayers)
     throw Error('Multiplayer needs a player range from 1 to 16.');
-   if([requiredOnAllClients,serverAuthoritative].some(value=>value!==undefined&&typeof value!=='boolean'))
+  if([requiredOnAllClients,serverAuthoritative,customPartyUI].some(value=>value!==undefined&&typeof value!=='boolean'))
     throw Error('Multiplayer flags must be true or false.');
   }
   if((hashes!==undefined&&(!plain(hashes)||Object.entries(hashes).some(([path,value])=>!pathOK(path)||!sha.test(value))))||
@@ -402,6 +402,7 @@ declare global {
      openSocket(url: string, protocols?: string|string[]): WebSocket;
      lobby(): SDLobby|null;
      openParty(): Promise<boolean>;
+     playParty?(): Promise<'solo'|'starting'|'waiting'>;
      send(value: unknown, target?: string): Promise<void>;
      onLobby(callback: (lobby: SDLobby) => void): () => void;
      onMatchStart(callback: (lobby: SDLobby) => void): () => void;
