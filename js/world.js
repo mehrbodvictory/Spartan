@@ -965,7 +965,8 @@ var K={'Marathon':'Move 15% faster','Overshield':'+50 shield','Scavenger':'Kills
 var GR={'Frag':{fuse:1.8,R:7,d:110,imp:0,t:'Bounces, 1.8s fuse'},'Impact':{fuse:4,R:5,d:85,imp:1,t:'Explodes on contact'},'Semtex':{fuse:2.6,R:6,d:105,imp:0,stk:1,t:'Sticks to walls, floors and enemies, 2.6s fuse'}};
 const RELAY_BREACH='Relay Breach',SWITCHYARD='Switchyard';
 const modeLabels=Object.create(null);
-var MODES={[RELAY_BREACH]:'Attack two relays, then defend. First to three rounds wins. Reinforcements arrive in waves.','Slayer':'First to 20 kills.','One in the Chamber':'A pistol with one bullet and three lives. Every hit kills and every kill earns a bullet, melee kills too. Last one standing wins.','Survival':'One life. Endless waves.','Time Attack':'Most kills in 90 seconds.','Team Deathmatch':'First team to 50 kills wins.','Capture the Flag':'Steal the enemy flag and bring it back to your base. First to 3 captures.','Kill Confirmed':'Every fallen fighter drops a tag: grab enemy tags to bank the kill, grab your own side\'s tags to deny theirs. First team to 100 confirms.','Hardpoint':'Hold the rotating zone to score. First team to 250 wins.','Domination':'Hold the three zones. Each zone you own earns points. First team to 350 wins.','Zombies':'Survive endless rounds of the undead. Earn points, open doors, use the mystery box, Pack-a-Punch and perks. Solo.'};
+const SLAYER_KILLS=31;
+var MODES={[RELAY_BREACH]:'Attack two relays, then defend. First to three rounds wins. Reinforcements arrive in waves.','Slayer':`First to ${SLAYER_KILLS} kills.`,'One in the Chamber':'A pistol with one bullet and three lives. Every hit kills and every kill earns a bullet, melee kills too. Last one standing wins.','Survival':'One life. Endless waves.','Time Attack':'Most kills in 90 seconds.','Team Deathmatch':'First team to 50 kills wins.','Capture the Flag':'Steal the enemy flag and bring it back to your base. First to 3 captures.','Kill Confirmed':'Every fallen fighter drops a tag: grab enemy tags to bank the kill, grab your own side\'s tags to deny theirs. First team to 100 confirms.','Hardpoint':'Hold the rotating zone to score. First team to 250 wins.','Domination':'Hold the three zones. Each zone you own earns points. First team to 350 wins.','Zombies':'Survive endless rounds of the undead. Earn points, open doors, use the mystery box, Pack-a-Punch and perks. Solo.'};
 /* open maps have no tall walls: the play area is enclosed by one continuous fence (with an invisible tall collision wall above it) */
 function barrierLine(a,x0,z0,x1,z1,seed){const hz=Math.abs(x1-x0)>=Math.abs(z1-z0),L=hz?Math.abs(x1-x0):Math.abs(z1-z0),cx=(x0+x1)/2,cz=(z0+z1)/2;
  /* one continuous painted fence with a top rail, plus an invisible tall collision wall above it so nobody can mantle, wall jump or squeeze over */
@@ -1770,7 +1771,22 @@ function tickDerby(derby,time){
 
 /* the zombie map is only for Zombies, and Zombies only plays on it */
 function restoreSel(){if(selKeep){Object.assign(sel,selKeep);selKeep=null}fixZM()}
-function fixZM(){if(sel.mode===RELAY_BREACH&&!window.SD_MOD_SESSION){sel.map=SWITCHYARD;sel.rp=0;return}const z=Object.keys(MAPS).find(k=>MAPS[k].zm);if(sel.mode=='Zombies'){if(!(MAPS[sel.map]&&MAPS[sel.map].zm)&&z)sel.map=(MAPS[sel.zmap]&&MAPS[sel.zmap].zm)?sel.zmap:z;sel.rp=0}else if(MAPS[sel.map]&&MAPS[sel.map].zm)sel.map='Blockfort'}
+function mapSupportsMode(map,gameMode){
+ if(!map||typeof gameMode!=='string')return false;
+ if(gameMode==='arena'||gameMode.startsWith('mod-mode:'))
+  return map.modModes?map.modModes.some(value=>value!=='Zombies'):!map.zm;
+ return map.modModes?map.modModes.includes(gameMode):!!map.zm===(gameMode==='Zombies');
+}
+function fixZM(gameMode=sel.mode){
+ if(gameMode===RELAY_BREACH&&!window.SD_MOD_SESSION){sel.map=SWITCHYARD;sel.rp=0;return}
+ if(gameMode==='Zombies'){
+  if(!mapSupportsMode(MAPS[sel.map],'Zombies'))
+   sel.map=mapSupportsMode(MAPS[sel.zmap],'Zombies')?sel.zmap:Object.keys(MAPS).find(id=>mapSupportsMode(MAPS[id],'Zombies'))??sel.map;
+  sel.rp=0;
+ }else if(MAPS[sel.map]&&!mapSupportsMode(MAPS[sel.map],gameMode)){
+  sel.map=Object.keys(MAPS).find(id=>mapSupportsMode(MAPS[id],gameMode))??'Blockfort';
+ }
+}
 /* ---------- state ---------- */
 var L={p:'AR',s:'MG',pa:['Extended Mag'],sa:[],g:'Frag',pk:['Scavenger']},sel={mode:'Slayer',map:'Blockfort'};
 var PRE={'Balanced':{p:'AR',s:'MG',pa:['Extended Mag'],sa:[],g:'Frag',pk:['Scavenger','Marathon']},'Rusher':{p:'SMG',s:'MP',pa:['Compensator','Fast Hands','Extended Mag'],sa:['Fast Hands'],g:'Impact',pk:['Marathon','Spring Legs','Overshield']},'Sharpshooter':{p:'BR',s:'MG',pa:['Long Barrel','Laser Sight','Compensator'],sa:['Hollow Point'],g:'Frag',pk:['Overshield','Scavenger']},'Brawler':{p:'SG',s:'MP',pa:['Extended Mag','Fast Hands','Laser Sight'],sa:[],g:'Impact',pk:['Overshield','Marathon','Scavenger']}};
@@ -2418,7 +2434,7 @@ function equipLifeWeapons(){
  for(const weapon of wp){weapon.mag=weapon.m;weapon.res=weapon.m*(weapon.rs??4)}
  cur=0;cancelReload();gc=LG()?2:0;setGun();
 }
-function startGame(){lastAimTime=-1;teamDamage.clear();teamAssists.clear();sdGameRuntime?.begin();if(!practiceSession)fixZM();buildMap();ctlReset();for(const b of bots)S.remove(b.m);bots=[];for(const f of fx)releaseMatchEffect(f);fx=[];for(const g of grs)S.remove(g.m);grs=[];
+function startGame(){lastAimTime=-1;teamDamage.clear();teamAssists.clear();sdGameRuntime?.begin();if(!practiceSession)fixZM(window.SD_MOD_SESSION?modRules.base??sel.mode:sel.mode);buildMap();ctlReset();for(const b of bots)S.remove(b.m);bots=[];for(const f of fx)releaseMatchEffect(f);fx=[];for(const g of grs)S.remove(g.m);grs=[];
  sanitize();fovBase=+$('#fv').value||80;AA=+$('#aa').value;sens=+$('#sn').value;mode=practiceSession?practiceName:sel.mode;if(!netOn)myTeam='A';kills=deaths=shots=hits=wave=0;tl=window.SD_MOD_SESSION?(modRules?.timeSeconds??90):90;t0=0;nf=0;trig=0;fresh=0;key.Fire=key.FireTap=0;hmT=0;dmA=0;lastHit=-9;
  BHS.hot.length=0;
  P={x:0,y:0,z:0,vy:0,hp:50,mhp:50,sh:50,msh:50+(PK('Overshield')?50:0),dead:0,on:1};P.sh=P.msh;
@@ -2596,7 +2612,7 @@ function prepareWeaponEyeClearance(model){
  visit(model);
  model.userData.eyeClearanceReady=true;
 }
-function upd(dt){if(nukeFinale){skNukeTick();return}t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroActive()){key.FireTap=0;jupiterIntroTick(dt);return}ctlTick(dt);
+function upd(dt){if(skNukeDetonated())return;t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroActive()){key.FireTap=0;jupiterIntroTick(dt);return}ctlTick(dt);
  if(P.dead){P.rt-=dt;if(P.rt<=0&&mode!='Survival'&&mode!='Zombies'&&!breachActive())respawn()}
  else if(sdGameRuntime?.drive()){trig=0;fresh=0;key.Fire=key.FireTap=0}
  else if(breachCombatLocked()||zQuestCutActive()||jovianInputBlocked()){trig=0;fresh=0;key.Fire=key.FireTap=0;P.mx=P.mz=P.vy=0}
@@ -2784,7 +2800,8 @@ function gameFrame(draw){
  if(typeof inputTick==='function')inputTick(dt);
  syncMouseCaptureHint();refreshArenaTouch();zReviveHud();
  const scenePane=!run&&typeof studioPane==='function'&&studioPane();
- if(run&&(nukeFinale||!paused||sdGameRuntime?.keepsRunning()||(typeof netOn!=='undefined'&&netOn)))upd(dt);
+ if(run&&nukeFinale)skNukeTick();
+ if(run&&(!paused||sdGameRuntime?.keepsRunning()||(typeof netOn!=='undefined'&&netOn)))upd(dt);
  else if(!run&&!scenePane&&typeof menuCam==='function')menuCam(dt);
  if(typeof netOn!=='undefined'&&netOn)netTick(dt);
  if(typeof vrPost==='function')vrPost(dt);
@@ -2832,6 +2849,8 @@ function gameFrame(draw){
     try{LX.render(flight||S,camera)}finally{if(reuseScenePose)S.autoUpdate=true}
     if(!flight)zRenderTeammateOutlines(camera);
     if(localView&&!P.dead&&!R.xr.isPresenting)updateAimReticle(cw());
+    skNukeTrackWarhead(camera);
+    skNukeRenderWatch();
     tickMultiplayerHud(flight?null:camera);
     muzzleFlashPending=false;
    }
@@ -6922,7 +6941,7 @@ function stageBreachRound(round){
  grs=[];
  for(const grenade of BHS.G)S.remove(grenade.m);
  BHS.G.length=0;
- teamDamage.clear();eqInit();skReset();ks=0;q=[];BST.n=0;
+ teamDamage.clear();eqInit();skReset(true);ks=0;q=[];BST.n=0;
  releaseArenaInput();
  respawn();
  delete P.breachDeath;
@@ -7155,7 +7174,7 @@ function pvpTick(dt){
   if(bots.some(bot=>bot.k>=GG.lad.length))endGame('Defeat');
   return;
  }
- const target=goal??20,l=leader();setObjectiveText(`${window.SD_MOD_SESSION?modRules.name||'Slayer':'Slayer'}  ·  Leader ${l.nm} ${l.k} / ${target}`);if(l.k>=target)endGame(l.me?'Victory':l.nm+' wins')}
+ const target=goal??SLAYER_KILLS,l=leader();setObjectiveText(`${window.SD_MOD_SESSION?modRules.name||'Slayer':'Slayer'}  ·  Leader ${l.nm} ${l.k} / ${target}`);if(l.k>=target)endGame(l.me?'Victory':l.nm+' wins')}
 ;
 /* ######## weapons.js ######## */
 /* ===================== weapons.js ===================== */
@@ -9772,7 +9791,7 @@ function gfxMap(M,list){
  LX.setMap(sel.map);
  mapG.userData.arenaLighting=M;
  setArenaLightIntensity(M);hemi.color.setHex(M.hemiC??0xffffff);hemi.groundColor.setHex(M.hemiG||0x445566);sun.color.setHex(M.sunC??0xffffff);
- gfxMapGeometry(M,list,mapG,sel.map,!M.zm&&!window.SD_MOD_SESSION&&!M.modMapPatch);
+ gfxMapGeometry(M,list,mapG,M.modBaseMap||sel.map,!M.zm&&!window.SD_MOD_SESSION&&!M.modMapPatch);
  gfxSky(M);
  gfxL=[];for(const[x,y,z,col,I,dist]of M.lights||[]){const l=new THREE.PointLight(col,I,dist);l.position.set(x,y,z);mapG.add(l);gfxL.push({l,b:I,p:Math.random()*6})}
 }

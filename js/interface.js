@@ -512,7 +512,7 @@ const guestPacketTypes=new Set(['s','hit','bh','dead','sh','chat','mark','sko','
  'zqb','zqd','zqe','zqh','zlon','zqp','zqw','zqr','zqv','zdn','zhelp','zmainuse','zjp','zkfieldreq','zkpr','party-sw','party-ballot','party-bench','party-mod-link','vox-shots','vox-blast','crash-glass-hit','tdh','lunar-use']);
 const guestRelayTypes=new Set(['s','hit','dead','sh','sko','skh','skx','oi','zqv','zdn']);
 const hostPacketTypes=new Set([...guestPacketTypes,'roster','start','admitted','removed','full','room-policy','room-denied',
- 'b','bsh','o','ob','f','z','breach','nuke','nuke-progress','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','party-mod-launch','party-mod-end','vox-update','crash-glass-state','tdx',
+ 'b','bsh','o','ob','f','z','breach','nuke','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','party-mod-launch','party-mod-end','vox-update','crash-glass-state','tdx',
  'zs','zb','zrh','zrc','zhelped','zbt','zbs','zbl','zd','zg','zpg','zpu','zpc','zk','zrev','zmainhit','zmainnote','zmaincue','zmainwin','zjkit','zjwin','zkfield','zkp','lunar-state']);
 const netInteger=(value,max=100000)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const netPlayerId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value)&&
@@ -835,7 +835,7 @@ function hostChat(text,channel,sender){
  if(sender!==myId&&(channel==='all'||mpTeams[myId]===team))chatRecv(packet);
 }
 function onMsg(d,cn){
- if(nukeFinale&&['s','b','hit','bh','dead','sh','bsh'].includes(d.t))return;
+ if(skNukeDetonated()&&['s','b','hit','bh','dead','sh','bsh'].includes(d.t))return;
  if(isHost&&guestRelayTypes.has(d.t))fwd(d,cn);
  switch(d.t){
  case'oi':{const b=bots.find(q=>q.net&&q.id==d.out);if(b){b.out=1;b.al=0;b.m.visible=false;feed((names[d.out]||'A player')+' is out')}break}
@@ -934,9 +934,6 @@ function onMsg(d,cn){
  case'sko':skNetObjs(d);break;case'skh':skNetHit(d);break;case'skx':skNetFx(d);break;case'nuke':
   if(!isHost&&netPlayerId(d.by)&&(!teamMode()||netTeam(d.team)))skNukeSeq({by:d.by,name:onlineName(d.name),team:netTeam(d.team)});
   break;
- case'nuke-progress':
-  if(!isHost&&netInteger(d.count,NUKE_KILLS)&&!P.dead)nukeRuns.set(myId,d.count);
-  break;
  case'breach':if(!isHost&&cn.peer===hostPid)receiveBreachState(d);break;
  case'assist':if(!isHost&&run&&supportMode()&&cn.peer===hostPid&&netPlayerId(d.seat)&&netInteger(d.total))confirmTeamAssist(d.seat,d.total,onlineName(d.victim));break;
  case'kd':case'kg':try{kcNetRecv(d)}catch(e){}break;
@@ -959,7 +956,7 @@ function addNetBot(id,team){const b=addBot(1e9,1,peerLooks.get(id)?.operator||'r
  if(teamMode())markOperatorTeam(b.rig,b.team)}
 function hostStart(){let m=$('#pmode').value,map=$('#pm').value;PBOTS=Math.max(0,Math.min(12,+($('#pbots')&&$('#pbots').value)));if(isNaN(PBOTS))PBOTS=null;const pick=a=>a[Math.random()*a.length|0];
  if(m=='Zombies'){if(Object.keys(names).length>4)return lobby('Zombies supports up to 4 players');map=(()=>{const v=$('#pm')&&$('#pm').value;return MAPS[v]&&MAPS[v].zm?v:(MAPS[sel.zmap]&&MAPS[sel.zmap].zm?sel.zmap:Object.keys(MAPS).find(k=>MAPS[k].zm))})()}
- else{if(m=='?'||m!=='Private'&&!hasOwn(MODES,m))m=randomMultiplayerMode(true);if(!hasOwn(MAPS,map)||MAPS[map].zm)map=pick(Object.keys(MAPS).filter(k=>!MAPS[k].zm))}
+ else{if(m=='?'||m!=='Private'&&!hasOwn(MODES,m))m=randomMultiplayerMode(true);if(!hasOwn(MAPS,map)||!mapSupportsMode(MAPS[map],m))map=pick(Object.keys(MAPS).filter(k=>mapSupportsMode(MAPS[k],m)))}
  startNetworkMatch(map,m,partyActive,true);
 }
 let privateRound=false;
@@ -978,7 +975,7 @@ let netZGuide='normal';
 function beginNet(map,m,teams,guide=sel.zguide){netZGuide=guide==='directed'?'directed':'normal';if(window.SD_ENGINE_MOD)return;if(soloMode==null)soloMode=sel.mode;sel.map=map;sel.mode=m;mpTeams=teams;myTeam=teams[myId]||'A';netOn=1;net?.setMatchActive?.(true);scores={};document.body.classList.add('net');startGame();syncBackgroundMatch();for(const id in names)if(id!=myId)addNetBot(id,teams[id]);}
 function netShot(k,o,d,len,hand=0){netSend({t:'sh',w:k,hand,ppap:mode==='Zombies'?cw()?.pap||0:0,x:+(o.x+d.x*len).toFixed(1),y:+(o.y+d.y*len).toFixed(1),z:+(o.z+d.z*len).toFixed(1)})}
 function mpEnd(t){netSend({t:'end',w:t,ht:myTeam,nk:NUKE_BY||0,bd:board().map(r=>[r.id,r.nm,r.k,r.d,r.tm,r.operator,r.a,Boolean(r.bot)]),sc:teamMode()?(breachActive()?breach.score:mode=='Capture the Flag'?cs:mode=='Domination'||mode=='Hardpoint'?ds:mode=='Kill Confirmed'?kc:{A:ts.A||0,B:ts.B||0}):null})}
-function netTick(dt){if(!run||nukeFinale)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',...(breachActive()?{br:breach.round}:{}),x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,...(mode==='Zombies'?{rv:zReviveIntent(),rf:zq?.perks.rev?1:0}:{}),st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
+function netTick(dt){if(!run||skNukeDetonated())return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',...(breachActive()?{br:breach.round}:{}),x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,...(mode==='Zombies'?{rv:zReviveIntent(),rf:zq?.perks.rev?1:0}:{}),st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
  if(isHost&&mode!='Private'){bacc+=dt;if(bacc>.1){bacc=0;if(mode!='Zombies')netSend({t:'b',l:bots.filter(b=>!b.net).map(b=>[b.i,b.team,b.al?1:0,+b.x.toFixed(1),+b.z.toFixed(1),b.nm,b.wk,b.rl>0?1:0,+b.y.toFixed(2)])})}oacc+=dt;if(oacc>.25){oacc=0;netSend({t:'ob',s:$('#ob').textContent})}}
  const k=Math.min(1,dt*12);for(const b of bots)if(b.net){b.x+=(b.tx-b.x)*k;b.y+=(b.ty-b.y)*k;b.z+=(b.tz-b.z)*k;b.m.position.set(b.x,b.y,b.z);b.tyaw=b.yaw+Math.PI;if(!b.al&&b.ry==null)b.m.rotation.y=b.tyaw;const lie=mode=='Zombies'&&!b.al&&b.dn;if(!b.al){b.m.rotation.y=b.tyaw}const pp=b.pp||0,ry_=b.ry==null?b.tyaw:b.ry,sf=lie?0:pp*.85;b.m.rotation.x=lie?-1.5:pp*(b.st==4?1.05:1.45);b.m.position.set(b.x-Math.sin(ry_)*sf,b.y+(lie?.16:pp*(b.st==4?.55:.17)),b.z-Math.cos(ry_)*sf);b.m.visible=!!b.al||!!lie;b.hp=1e9}
  if(!isHost&&mode=='Domination')for(const z of zones)zoneVis(z);
@@ -989,7 +986,7 @@ function privTick(){const top=Math.max(0,...Object.values(scores));setObjectiveT
 /* ---------- main menu, pause menu, dev menu ---------- */
 var vol=1,shk=1,ma=0,fovBase=80;var $$=q=>document.querySelectorAll(q);
 $('#pmode').innerHTML='<option value="Private">Free-for-all (players only)</option>'+Object.keys(MODES).filter(k=>k!='Zombies').map(k=>`<option>${k}</option>`).join('')+'<option value="?">Random mode</option>';
-for(const k in MAPS)if(!MAPS[k].zm)$('#pm').insertAdjacentHTML('beforeend',`<option>${k}</option>`);$('#pm').insertAdjacentHTML('beforeend','<option value="?">Random map</option>');
+for(const k in MAPS)if(mapSupportsMode(MAPS[k],'arena'))$('#pm').insertAdjacentHTML('beforeend',`<option>${k}</option>`);$('#pm').insertAdjacentHTML('beforeend','<option value="?">Random map</option>');
 try{$('#nm').value=localStorage.getItem('sdrill-name')||('Player'+(100+Math.random()*900|0))}catch(e){$('#nm').value='Player'+(100+Math.random()*900|0)}
 let profileIdentityReady=false,profileIdentityKey='';
 function profileHeading(){
@@ -1090,7 +1087,7 @@ function renderMatchSetup(){
    return `<button class="c playlist-choice" data-a="mode" data-v="${esc(k)}"><span class="playlist-mark" data-kind="${mark}" aria-hidden="true"></span>
     <span><b>${k==='?'?'Random mode':esc(modeLabels[k]||k)}</b><small>${kind}</small></span><span class="setup-check" aria-hidden="true"></span></button>`;
   }).join('');
-  maps.innerHTML=[...Object.keys(MAPS).filter(k=>!MAPS[k].zm),'?'].map(k=>`<button class="c map-choice" data-a="map" data-v="${esc(k)}" data-map-art="${esc(k)}">
+  maps.innerHTML=[...Object.keys(MAPS).filter(k=>mapSupportsMode(MAPS[k],'arena')),'?'].map(k=>`<button class="c map-choice" data-a="map" data-v="${esc(k)}" data-map-art="${esc(k)}">
    <span class="map-choice-art" aria-hidden="true"></span><b>${k==='?'?'Random map':esc(MAPS[k]?.modName||k)}</b><span class="setup-check" aria-hidden="true"></span></button>`).join('');
  }
  for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.v===modeKey));
@@ -1152,7 +1149,7 @@ function enterQueuedMatch(search){
  startGame();
 }
 function makeBallot(preferred){
- const maps=Object.keys(MAPS).filter(key=>!MAPS[key].zm&&key!==SWITCHYARD);
+ const maps=Object.keys(MAPS).filter(key=>mapSupportsMode(MAPS[key],'arena')&&key!==SWITCHYARD);
  const choices=[];
  const pick=()=>{const mode=randomMultiplayerMode();return {mode,map:maps[Math.floor(Math.random()*maps.length)]}};
  choices.push(preferred);
@@ -1167,7 +1164,7 @@ function makeBallot(preferred){
  return {id:Date.now(),choices,votes:new Map(),ends:performance.now()+5000,winner:-1};
 }
 function ballotLook(seed){
- const colors=Object.keys(IDR_CARDS),marks=Object.keys(IDR_PRESETS);
+ const colors=Object.keys(IDR_CARDS).filter(id=>id!==DARK_OPS_CARD),marks=Object.keys(IDR_PRESETS);
  let hash=0;
  for(const ch of String(seed))hash=(hash*31+ch.charCodeAt(0))>>>0;
  return idrRead({card:colors[hash%colors.length],emblem:marks[Math.floor(hash/37)%marks.length]});
@@ -1214,7 +1211,7 @@ function castBallot(choice,id=myId||'me'){
 function receiveBallot(packet){
  const b=packet.ballot;
  if(!packet.active){if(matchSearch?.remote)cancelMatchSearch();return}
- if(!b||!Array.isArray(b.choices)||b.choices.length!==4||!b.choices.slice(0,3).every(c=>c&&MAPS[c.map]&&!MAPS[c.map].zm&&hasOwn(MODES,c.mode))||!Array.isArray(b.votes))return;
+ if(!b||!Array.isArray(b.choices)||b.choices.length!==4||!b.choices.slice(0,3).every(c=>c&&MAPS[c.map]&&mapSupportsMode(MAPS[c.map],c.mode)&&hasOwn(MODES,c.mode))||!Array.isArray(b.votes))return;
  if(!matchSearch?.remote||matchSearch.ballot.id!==b.id){
   clearMatchSearch();const search={origin:'lobby',remote:true,choice:b.choices[0]};
   search.ballot={id:b.id,choices:b.choices,clock:setInterval(()=>{if(matchSearch===search)paintBallot(search)},125)};
@@ -1243,7 +1240,7 @@ function beginMatchSearch(){
  if(matchSearch||app!=='mp'||run)return;
  if(net&&!partyActive){openMenuPanel('priv');return}
  if(partyActive&&!isHost){openGameParty();return}
- const maps=Object.keys(MAPS).filter(key=>!MAPS[key].zm);
+ const maps=Object.keys(MAPS).filter(key=>mapSupportsMode(MAPS[key],'arena'));
  const fixed=window.SD_MOD_SESSION&&activeMod?.launch?.hideSelection?modModeKey(activeMod.launch.playlist):null;
  const mode=fixed||(sel.rm?randomMultiplayerMode():sel.mode);
  const map=mode===RELAY_BREACH?SWITCHYARD:sel.rp?maps[Math.floor(Math.random()*maps.length)]:sel.map;
@@ -1279,7 +1276,7 @@ const mpMarkers=[...mpMarkerLayer.children];
 const mpMarkerPoint=V();
 const mpObjectives={
  [RELAY_BREACH]:'Capture both relays before time expires. Teams switch roles each round.',
- 'Slayer':'Be the first to reach 20 kills.',
+ 'Slayer':`Be the first to reach ${SLAYER_KILLS} kills.`,
  'Team Deathmatch':'Work with your team to reach 50 kills.',
  'Kill Confirmed':'Collect enemy tags to score. Recover friendly tags to deny points.',
  'Capture the Flag':'Bring the enemy flag home while your own flag is secure.',
@@ -1401,7 +1398,7 @@ addEventListener('sd-ready',homeStats,{once:true});
 function fillPriv(a){
  const zm=a==='zm',map=$('#pm');
  $('#pmode').innerHTML=zm?'<option value="Zombies">Zombies co-op</option>':('<option value="Private">Free-for-all (players only)</option>'+Object.keys(MODES).filter(k=>k!=='Zombies').map(k=>`<option>${k}</option>`).join('')+'<option value="?">Random mode</option>');
- map.innerHTML=Object.keys(MAPS).filter(k=>!!MAPS[k].zm===zm).map(k=>`<option>${k}</option>`).join('')+(zm?'':'<option value="?">Random map</option>');
+ map.innerHTML=Object.keys(MAPS).filter(k=>mapSupportsMode(MAPS[k],zm?'Zombies':'arena')).map(k=>`<option>${k}</option>`).join('')+(zm?'':'<option value="?">Random map</option>');
  if(zm&&MAPS[sel.zmap]?.zm)map.value=sel.zmap;
  $('#pmodeL').hidden=zm;$('#pbL').hidden=zm;$('#z-lobby-guide').hidden=!zm;$('#p-priv h2').textContent=zm?'Zombies co-op':'Private match';
 }
@@ -3777,7 +3774,9 @@ function oiTick(dt){const aiLeft=bots.filter(b=>!b.net&&!b.out).length,humans=bo
  addEventListener('load',mirrorRest);const _sp3=showPause;showPause=function(){mirrorRest();_sp3.apply(this,arguments);pull()}}
 
 /* Player identity. Peers exchange card IDs and bounded shape layers. */
+const DARK_OPS_CARD='cinderHorizon';
 const IDR_CARDS = {
+ [DARK_OPS_CARD]:{name:'Cinder Horizon',ink:'#ffbd70',shade:'#342015'},
  field: {theme:'field',name:'Field Issue', ink:'#84d2cc', shade:'#244842', art:'M190 58 248 8H316L252 58ZM244 58 291 16H344L298 58Z'},
  breach: {theme:'breach',name:'Breach Point', ink:'#ffb175', shade:'#753a29', art:'M179 58 213 9H235L213 38H252L233 58ZM240 58 276 0H310L283 39H320L301 58Z'},
  iron: {theme:'iron',name:'Iron Standard', ink:'#ffda86', shade:'#76572d', art:'M222 3H310V31L265 56 222 31ZM236 10H296V27L265 45 236 27Z M244 14H286L265 36Z'},
@@ -3875,6 +3874,7 @@ function idrLocal(){
 function idrCardProgress(id){
  if(!window.SD_ENGINE_MOD&&christmasReward('card',id))return {unlocked:christmasOwns('card',id)};
  if(window.SD_ENGINE_MOD)return {unlocked:SpartanMod.profile.cosmetics.owned().cards?.includes(id)===true};
+ if(id===DARK_OPS_CARD)return {unlocked:darkOpsCardEarned()};
  const challenge=CHC.find(c=>c[5].includes(id));
  if(!challenge){
   const tier=passRewardTier('card',id);
@@ -3947,7 +3947,49 @@ const IDR_SIGNATURE_ART={
  afterglow:{scene:'M0 24H320V41H0ZM0 46H320V50H0ZM0 54H320V57H0Z',
   detail:'M10 60 204 33H320M58 60 218 33M114 60 231 33M165 60 246 33M219 60 259 33M269 60 274 33M319 60 289 33',motion:'drift'}
 };
+let darkOpsCloudTexture='';
+function darkOpsCloudArt(){
+ if(!darkOpsCloudTexture){
+  const canvas=document.createElement('canvas');canvas.width=480;canvas.height=120;
+  const ctx=canvas.getContext('2d'),photo=ctx.createImageData(canvas.width,canvas.height);
+  const random=MK.rnd(40671),noiseGrid=Float32Array.from({length:4096},()=>random());
+  const noiseAt=(x,y)=>{
+   const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,u=a*a*(3-2*a),v=b*b*(3-2*b);
+   const dot=(dx,dy)=>noiseGrid[((j+dy)&63)*64+((i+dx)&63)];
+   return (dot(0,0)*(1-u)+dot(1,0)*u)*(1-v)+(dot(0,1)*(1-u)+dot(1,1)*u)*v;
+  };
+  const fog=(x,y)=>.54*noiseAt(x,y)+.28*noiseAt(x*2.37+8,y*2.37)+.13*noiseAt(x*5.21,y*5.21+2)+.05*noiseAt(x*13.6,y*13.6);
+  const soft=(v,w)=>Math.exp(-(v*v)/(w*w));
+  for(let j=0;j<canvas.height;j++)for(let i=0;i<canvas.width;i++){
+   const x=i/479,y=j/119,u=x-.625,n=fog(x*19,y*8),d=fog(x*35+17,y*13+9)-.5,fine=noiseAt(x*217,y*61);
+   const grit=.35+1.18*fog(x*70+4,y*40);
+   const capY=.544+u*.035;
+   const cap=soft(u,.26)*soft(y-capY+(n-.5)*.26,.14);
+   const rim=Math.hypot((u+d*.014)/.319,(y-capY-(n-.5)*.16)/.145);
+   const rimFire=soft(rim-1,.065)*(.27+.75*cl((y-.38)*5,0,1));
+   const floor=soft(y-1.12+d*.12,.20)*soft(u,.32);
+   const stemX=u+(n-.54)*.028;
+   const stemSize=.012+Math.max(0,y-.71)*.07+Math.max(0,.69-y)*.042;
+   const stem=soft(stemX,stemSize)*cl((y-.49)*20,0,1);
+   const halo=soft(u,.375)*soft(y-.67,.42);
+   const overhang=soft(u,.49)*soft(y-.29+d*.35,.19);
+   const shadows=cl(1-cap*.73-overhang*.58,0,1);
+   const heat=cl((rimFire*.99+stem*1.18+floor*.95+cap*.32)*grit*(.77+fine*.34),0,1);
+   const ambient=(.19+n*.81)*(.44+halo*.56)*shadows;
+   const index=(j*canvas.width+i)*4;
+   photo.data[index]=11+88*ambient+219*Math.pow(heat,.69);
+   photo.data[index+1]=7+38*ambient+201*Math.pow(heat,1.47);
+   photo.data[index+2]=4+24*ambient+94*Math.pow(heat,3.1);
+   photo.data[index+3]=255;
+  }
+  ctx.putImageData(photo,0,0);
+  darkOpsCloudTexture=canvas.toDataURL('image/png');
+  document.documentElement.style.setProperty('--dark-ops-cloud','url("'+darkOpsCloudTexture+'")');
+ }
+ return '<span class="idr-card-art dark-ops-cloud" aria-hidden="true"><i></i><b></b></span>';
+}
 function idrCardArt(card){
+ if(card===IDR_CARDS[DARK_OPS_CARD])return darkOpsCloudArt();
  const art=card.sceneArt||IDR_SIGNATURE_ART[card.theme];
  return '<svg class="idr-card-art"'+(art.motion?' data-motion="'+art.motion+'"':'')+
   ' viewBox="0 0 320 60" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">'+

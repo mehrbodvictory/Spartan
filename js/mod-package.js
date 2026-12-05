@@ -310,6 +310,40 @@ declare global {
  interface SDMapInfo {
    readonly id: string; readonly name: string; readonly halfSize: number;
    readonly mode: string; readonly zombies: boolean; readonly spawns: readonly (readonly [number,number])[];
+   readonly modes: readonly string[]; readonly stock: boolean; readonly extends: string|null;
+ }
+ type SDMapPoint = readonly [x: number, z: number];
+ interface SDZombieDoor {
+   at: SDMapPoint; name: string; size: readonly [width: number, depth: number]; cost: number;
+   rooms: readonly [number, number]; material?: 'wood'|'stone'|'iron'|'glass'|'airlock'; approach?: SDMapPoint;
+ }
+ type SDZombiePerk = 'rev'|'vit'|'quick'|'dbl'|'stam'|'mule'|'crypt';
+ type SDZombieStation = {at: SDMapPoint; facing?: 'N'|'S'|'E'|'W'} &
+   ({kind: 'wall'; weapon: string; cost?: number} | {kind: SDZombiePerk|'pap'|'box'|'ammo'});
+ interface SDZombieWave {
+   readonly round: number; readonly phase: 'prep'|'active'; readonly pending: number;
+   readonly alive: number; readonly paused: boolean;
+ }
+ interface SDKeyEvent {
+   readonly code: string; readonly key: string; readonly repeat: boolean; readonly alt: boolean;
+   readonly ctrl: boolean; readonly shift: boolean; readonly meta: boolean;
+ }
+ interface SDModelSpec {
+   primitive?: 'box'|'sphere'|'cylinder'|'cone'|'obj'; size?: SDVector3; color?: number|string; file?: string;
+ }
+ interface SDEntityInfo {
+   readonly id: string; readonly name: string; readonly type: string; readonly team: string;
+   readonly position: SDVector3; readonly velocity: SDVector3; readonly health: number|null;
+   readonly maxHealth: number|null; readonly model: SDModelSpec|null; readonly alive: boolean;
+ }
+ interface SDSpawnOptions {name?: string; health?: number; team?: string}
+ interface SDNPCSpawnOptions extends SDSpawnOptions {
+   difficulty?: number; shield?: number; weapon?: string; brute?: boolean; model?: SDModelSpec;
+   behaviour?: 'normal'|'passive'|'idle'|((bot: SDEntityInfo, dt: number) => unknown);
+ }
+ interface SDWeaponState {
+   readonly id: string; readonly magazine: number; readonly reserve: number; readonly maxMagazine: number;
+   readonly equipped: boolean; readonly packAPunch: number;
  }
  interface SDRoundStatus {
    readonly number: number; readonly map: string; readonly modifier: string|null;
@@ -324,10 +358,31 @@ declare global {
  }
  interface SDGame {
    readonly version: 1;
-   readonly events: Readonly<Record<string, (callback: (...args: any[]) => unknown) => () => boolean>>;
-   readonly entities: Readonly<Record<string, (...args: any[]) => unknown>>;
+   readonly events: Readonly<{
+     onKeyDown(callback: (event: SDKeyEvent) => unknown): () => boolean;
+     onKeyUp(callback: (event: SDKeyEvent) => unknown): () => boolean;
+     onZombieWaveStart(callback: (wave: SDZombieWave) => unknown): () => boolean;
+     onZombieWaveEnd(callback: (wave: SDZombieWave) => unknown): () => boolean;
+     [event: string]: (callback: (...args: any[]) => unknown) => () => boolean;
+   }>;
+   readonly entities: Readonly<{
+     spawn(type: 'bot'|'zombie', position: SDVector3, options?: SDNPCSpawnOptions): string;
+     spawn(type: 'model'|'prop', position: SDVector3, options: SDSpawnOptions &
+       {model: SDModelSpec; heading?: number; velocity?: SDVector3}): string;
+     spawn(type: 'collider', position: SDVector3, options: {size: SDVector3}): string;
+     spawn(type: 'light', position: SDVector3, options?: SDSpawnOptions &
+       {color?: number|string; intensity?: number; distance?: number}): string;
+     spawn(type: 'vehicle', position: SDVector3, options: SDSpawnOptions &
+       {vehicle: string; model?: SDModelSpec; heading?: number; color?: number|string; camo?: {weapon: string; id?: string}}): string;
+     get(id: string): SDEntityInfo|null;
+     list(filter?: {type?: string; team?: string; alive?: boolean}): SDEntityInfo[];
+     despawn(id: string): boolean;
+     [method: string]: (...args: any[]) => unknown;
+   }>;
    readonly bots: Readonly<Record<string, (...args: any[]) => unknown>>;
    readonly player: {getPosition(): SDVector3|null; teleport(position: SDVector3): unknown;
+     getWeapons(): SDWeaponState[];
+     setWeapons(weapons: ReadonlyArray<string | {id: string; magazine?: number; reserve?: number}>): SDWeaponState[];
      setVisual(object: any|null, options?: {offset?: number}): boolean; [method: string]: unknown};
    readonly vehicles: Readonly<{
      registerVehicle(definition: SDVehicleDefinition): string;
@@ -344,7 +399,23 @@ declare global {
      listMaps(): SDMapInfo[];
      getMap(): SDMapInfo|null;
      changeMap(id: string, options?: {keepObjects?: boolean}): boolean;
+     groundHeight(x: number, z: number, maxY?: number): number;
      [method: string]: (...args: any[]) => unknown;
+   }>;
+   readonly zombies: Readonly<{
+     getPoints(): number;
+     setPoints(value: number): number;
+     addPoints(amount: number): number;
+     grantPerk(id: SDZombiePerk): boolean;
+     packAPunch(tier?: 1|2|3): SDWeaponState|null;
+     addSpawn(spawn: {at: SDMapPoint; room?: number}): number;
+     addDoor(door: SDZombieDoor): number;
+     openDoor(index: number): boolean;
+     addStation(station: SDZombieStation): boolean;
+     getWave(): SDZombieWave;
+     setWavePaused(paused: boolean): void;
+     setPendingSpawns(count: number): void;
+     startWave(count?: number): boolean;
    }>;
    readonly rules: {get(field: string): number|null; set(field: string, value: number|null): void; list(): Readonly<Record<string, number|null>>};
    readonly ui: Readonly<{

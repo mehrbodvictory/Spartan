@@ -9126,11 +9126,11 @@ function zDashTick(dt){const d=zq.dash;if(d.cd>0)d.cd=Math.max(0,d.cd-dt);if(d.t
 /* ---------- ammo: wall buys and crates. Nothing restocks by itself. ---------- */
 function zBuyAmmo(wall,pos){const w=cw();if(!w||P.dead)return;const c=zAmmoPrice(w,wall);if(zAmmoFull(w))return zf('Ammo is full');if(zq.pts<c)return zf('Not enough points');zq.pts-=c;
  w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs);rel=0;gc=Math.max(gc,3);if(!wall)gc=3;zBuyFx(pos[0],1.3,pos[1],0x7bf08a,'-'+c)}
-function zBuyWall(k,pos){const mel=ZMELEE[k],own=!mel&&wp.find(w=>w.k==k);
+function zBuyWall(k,pos,price){const mel=ZMELEE[k],own=!mel&&wp.find(w=>w.k==k);
  if(own){const c=zAmmoPrice(own,1);if(zAmmoFull(own))return zf('Ammo is full');if(zq.pts<c)return zf('Not enough points');zq.pts-=c;own.mag=own.m;own.res=own.m*(own.rs==null?4:own.rs);rel=0;zBuyFx(pos[0],1.4,pos[1],0x7bf08a,'-'+c);return}
- const c=mel?ZMELCOST[k]:zWallCost(k);if(mel&&zq.mel.k==ZMELEE[k])return zf('You already have it');if(zq.pts<c)return zf('Not enough points');zq.pts-=c;zGive(k);zBuyFx(pos[0],pos[2]??1.4,pos[1],0xffd24a,'-'+c)}
+ const c=mel?ZMELCOST[k]:price??zWallCost(k);if(mel&&zq.mel.k==ZMELEE[k])return zf('You already have it');if(zq.pts<c)return zf('Not enough points');zq.pts-=c;zGive(k);zBuyFx(pos[0],pos[2]??1.4,pos[1],0xffd24a,'-'+c)}
 function zWallTxt(k){const mel=ZMELEE[k],own=!mel&&wp.find(w=>w.k==k);if(own)return zAmmoFull(own)?'':'Ammo for '+(own.pn||W[k].n);if(mel&&zq.mel.k==ZMELEE[k])return '';return 'Buy the '+zItemName(k)+(mel?' (melee)':'')}
-function zWallCostNow(k){const mel=ZMELEE[k],own=!mel&&wp.find(w=>w.k==k);return own?(zAmmoFull(own)?0:zAmmoPrice(own,1)):mel?ZMELCOST[k]:zWallCost(k)}
+function zWallCostNow(k,price){const mel=ZMELEE[k],own=!mel&&wp.find(w=>w.k==k);return own?(zAmmoFull(own)?0:zAmmoPrice(own,1)):mel?ZMELCOST[k]:price??zWallCost(k)}
 
 /* ---------- Pack-a-Punch: takes 3 seconds, the machine works on the weapon (you cannot fire or swing meanwhile) and it comes out with a map-specific camo ---------- */
 function zPapTarget(){return MV.eq?'mel':'gun'}
@@ -9158,6 +9158,7 @@ function zStart(){zReviveHud(true);zRescueHud(null);zResetTeammateOutlines();if(
  const M=MAPS[sel.map];zq={r:0,pts:500,directed:(netOn?netZGuide:sel.zguide)==='directed',perks:{},cap:2,revBuys:0,revM:null,st:'prep',tm:6,toSpawn:0,spT:0,open:{0:1},fl:0,cur:null,gn:3,brutes:0,down:0,out:0,dnT:0,dnMax:0,revives:new Map(),revivePending:new Map(),rescueCalls:new Map(),rescueRate:new Map(),ad:0,mp:[],pb:{},mel:{k:'Fists',pap:0},dash:{t:0,cd:0,max:6,hit:null},dashH:0,papT:0,pap:null,guts:[],decals:[],elev:{},pu:{insta:0,dbl:0,fire:0},drops:[],puKills:0,puCd:8,puRound:0,puLast:null,puId:1};
  MV.eq=0;wp=[zGunObj(M.starter||'CT')];cur=0;rel=0;gc=2;P.mhp=50;P.hp=50;P.msh=50;P.sh=50;setGun();zPaintHands();
  if(netOn){const k=Object.keys(names).sort().indexOf(myId);P.x+=(k%2?1.6:-1.6);P.z+=(k>1?1.6:0)}
+ for(const room of M.modRooms||[])if(room.open)zq.open[room.id]=1;
  zG=new THREE.Group();mapG.add(zG);if(typeof estObjects=='function')estObjects(M);zGrid();zHudInit();zQuestStart();document.body.classList.remove('zinsta')}
 /* doors: the model, hinges and the opening animation are built in estate.js (estDoor); the rules are here */
 function zDoorRule(o,d,idx){zdoors.push(o);zi.push({x:d.x,z:d.z,r:3.6,txt:()=>o.open?'':'Open the '+d.n,cost:()=>o.open?0:d.c,act:()=>{if(o.open)return;if(zq.pts<d.c)return zf('Not enough points');if(zCli())return void netSend({t:'zqd',i:idx});zq.pts-=d.c;zOpenDoor(idx,zMe())}})}
@@ -9209,13 +9210,13 @@ function zModel(r,big,variant=botId){if(sel.map===JUPITER_MAP)return jupiterEnem
  S.add(m);if(big)m.scale.setScalar(1.35);return{m,rig}}
 var zOutdoor=(M,x,z)=>(M.outdoor||[]).some(o=>x>o[0]&&x<o[2]&&z>o[1]&&z<o[3]);
 function mkZombie(x,z,big){const r=zq.r,{m,rig}=zModel(r,big),hp=Math.round(zHp(r)*(big?3:1)),run=r>=25||(r>=6&&Math.random()<Math.min(.6,(r-5)*.06)),M=MAPS[sel.map],out=zOutdoor(M,x,z),
- b={i:botId++,m,rig,x,z,y:sel.map==='London'?lonFloor(x,z):0,hp,mhp:hp,sh:0,msh:0,lh:-9,al:1,team:'z',zom:1,big:!!big,nm:big?'Brute':'Zombie',cd:.5,k:0,df:1,dm:Math.min(zDm(r)*(big?1.5:1),big?70:55),ac:zAc(r),run,sp:(Math.min(4.2,1.6+r*.11+Math.random()*.5)+(run?1:0))*(big?.75:1),rise:big?1.3:1,riseD:big?1.3:1,riseY:out?-1.9:0,atk:0,at:0,atd:.7,atype:0};
+ b={i:botId++,m,rig,x,z,y:sel.map==='London'?lonFloor(x,z):M.modZTerrain?zObjectFloor(x,z):0,hp,mhp:hp,sh:0,msh:0,lh:-9,al:1,team:'z',zom:1,big:!!big,nm:big?'Brute':'Zombie',cd:.5,k:0,df:1,dm:Math.min(zDm(r)*(big?1.5:1),big?70:55),ac:zAc(r),run,sp:(Math.min(4.2,1.6+r*.11+Math.random()*.5)+(run?1:0))*(big?.75:1),rise:big?1.3:1,riseD:big?1.3:1,riseY:out?-1.9:0,atk:0,at:0,atd:.7,atype:0};
  if(m.userData.key){jupiterMarkEnemy(b);m.position.set(x,b.y,z);bots.push(b);sdGameRuntime?.botSpawn(b);burst(V(x,b.y+.6,z),10,0xffb92d,4,.5,.08);return b}
  m.position.set(x,b.y+b.riseY,z);zGutHand(b);bots.push(b);sdGameRuntime?.botSpawn(b);const p=V(x,b.y+.4,z);burst(p,big?34:18,out?0x5a4630:0x8a8478,5,.9,.16);burst(p,6,out?0x3a2a1a:0x555049,3,1.1,.22);if(out)noise(.5,160,.3);else noise(.3,420,.18);return b}
 function zPuppet(i,x,z,big,r){const{m,rig}=zModel(r,big,i),b={i,m,rig,x,z,tx:x,tz:z,y:sel.map==='London'?lonFloor(x,z):0,hp:1e9,mhp:1e9,sh:0,msh:0,lh:-9,al:1,team:'z',zom:1,zp:1,big:!!big,nm:big?'Brute':'Zombie',df:1,k:0,rise:.8,riseD:.8,riseY:0,atk:0,at:0,atd:.65,atype:0};m.position.set(x,b.y,z);if(m.userData.key)jupiterMarkEnemy(b);else zGutHand(b);bots.push(b);return b}
 /* a spawn point is nudged to the nearest free spot so nobody appears inside a table or a statue */
 function zFreeSpot(x,z){const g=NAV.g,n=NAV.n;if(!g)return[x,z];const free=(a,b)=>{const i=Math.floor(a+H),j=Math.floor(b+H);return i>0&&j>0&&i<n-1&&j<n-1&&!g[j*n+i]};if(free(x,z))return[x,z];for(let r=.8;r<=6;r+=.6)for(let a=0;a<14;a++){const t=a/14*6.283,px=x+Math.cos(t)*r,pz=z+Math.sin(t)*r;if(free(px,pz))return[px,pz]}return[x,z]}
-function zSpawn(M,big){if(M.spawn)return M.spawn(big);const open=M.zs.filter(s=>zq.open[s[2]]),pl=zPlayers(),far=open.filter(s=>pl.every(p=>Math.hypot(s[0]-p.x,s[1]-p.z)>12)),s=(far.length?far:open)[Math.random()*(far.length||open.length)|0],[x,z]=zFreeSpot(s[0]+(Math.random()-.5)*3,s[1]+(Math.random()-.5)*3);mkZombie(x,z,big)}
+function zSpawn(M,big){if(M.spawn&&!zq.modSpawns?.length)return M.spawn(big);const open=(zq.modSpawns?[...(M.zs||[]),...zq.modSpawns]:M.zs).filter(s=>zq.open[s[2]]);if(!open.length)return M.spawn?.(big);const pl=zPlayers(),far=open.filter(s=>pl.every(p=>Math.hypot(s[0]-p.x,s[1]-p.z)>12)),s=(far.length?far:open)[Math.random()*(far.length||open.length)|0],[x,z]=zFreeSpot(s[0]+(Math.random()-.5)*3,s[1]+(Math.random()-.5)*3);mkZombie(x,z,big)}
 /* damage to a zombie: 10 points per hit, kill 50 (60 explosive), headshot kill 100, melee kill 130; the RayGun kills anything.
    Guests send their hits to the host (zqh) and get the kill points back (zk). */
 var _zhb=hitBot;hitBot=function(b,d,head,scale=1){if(b.zom)return zHit(b,d,head,scale);if(mode=='Zombies')return;return _zhb.apply(this,arguments)};
@@ -9302,7 +9303,7 @@ function zMove(dt){if(zq.jupiter?.quest.cut)return;const zs=bots.filter(b=>b.zom
   const reach=1.5*(b.big?1.25:1),stopD=1.05*(b.big?1.2:1);
   const canReach=(!b.isKey&&M!==MAPS.London)||bd>=reach||zSees(b,pl);let sps=b.sp;if(b.stun>0){b.stun-=dt;sps*=.15}
   if(b.atk||bd<stopD&&canReach)sps=0;
-  navMove(b,dt,pl.x,pl.z,sps,zfls[pl.id]);if(b.isKey||M===MAPS.London)b.y=M.groundHeight(b.x,b.z);b.m.position.set(b.x,b.y||0,b.z);b.tyaw=bd<4||b.atk?Math.atan2(pl.x-b.x,pl.z-b.z):(b.mva==null?b.m.rotation.y:b.mva);
+  navMove(b,dt,pl.x,pl.z,sps,zfls[pl.id]);if(b.isKey||M===MAPS.London||M.modZTerrain&&M.navGround)b.y=M.groundHeight(b.x,b.z);b.m.position.set(b.x,b.y||0,b.z);b.tyaw=bd<4||b.atk?Math.atan2(pl.x-b.x,pl.z-b.z):(b.mva==null?b.m.rotation.y:b.mva);
   if(sdGameRuntime?.aiPassive(b)){b.atk=0;continue}
   b.cd-=dt;b.gcd=(b.gcd==null?1+Math.random()*2.5:b.gcd)-dt;const canMelee=canReach&&bd<reach&&Math.abs(pl.y-(b.y||0))<1.4;
   if(b.atk){b.at+=dt;if(b.atype==3&&b.at>b.atd*.3&&b.at<b.atd*.55&&bd>.95){const dx=pl.x-b.x,dz=pl.z-b.z;mv(b,dx/bd*3.4*dt,dz/bd*3.4*dt,.45)}
@@ -9324,8 +9325,8 @@ function zAnim(dt){for(let i=zdead.length-1;i>=0;i--){const d=zdead[i];d.t+=dt;r
 /* what a new round does for every player (host and guests): camo check, bring downed players back. Ammo is NOT restocked: buy it at the wall or at an Ammo Crate. */
 function zRoundFx(){const z=zq;zRoundDone(z.r);rel=0;if(netOn&&P.dead)zRespawn();
  msg(z.brutes?'Round '+z.r+' · Brutes incoming':'Round '+z.r,3);roundSnd('new',z.brutes);if(typeof estRound=='function')estRound(z.r,z.brutes)}
-function zNewRound(){const z=zq;z.r++;z.puRound=0;z.st='run';z.toSpawn=zTot(z.r);z.brutes=z.r%5==0?Math.floor(z.r/5):0;z.spT=.6;zRoundFx();if(netOn)netSend({t:'zs',r:z.r,st:z.st,tm:0,br:z.brutes})}
-function zEndRound(){const z=zq;if(window.SD_MOD_SESSION&&z.r>=modRules.waveLimit)return endGame('Victory');z.st='prep';z.tm=8;msg('Round '+z.r+' survived',2.5);roundSnd('end');if(netOn)netSend({t:'zs',r:z.r,st:z.st,tm:z.tm})}
+function zNewRound(count){const z=zq;z.r++;z.puRound=0;z.st='run';z.toSpawn=count??zTot(z.r);z.brutes=z.r%5==0?Math.min(z.toSpawn,Math.floor(z.r/5)):0;z.spT=.6;zRoundFx();sdGameRuntime?.zombieRound(true);if(netOn)netSend({t:'zs',r:z.r,st:z.st,tm:0,br:z.brutes})}
+function zEndRound(){const z=zq;z.st='prep';z.tm=8;sdGameRuntime?.zombieRound(false);if(window.SD_MOD_SESSION&&z.r>=modRules.waveLimit)return endGame('Victory');msg('Round '+z.r+' survived',2.5);roundSnd('end');if(netOn)netSend({t:'zs',r:z.r,st:z.st,tm:z.tm})}
 function zRoundSync(d){const z=zq;if(d.r>z.r){z.r=d.r;z.brutes=d.br||0;zRoundFx()}else if(d.st=='prep'&&z.st!='prep'){msg('Round '+z.r+' survived',2.5);roundSnd('end')}z.st=d.st;z.tm=d.tm;if(d.rm!=null)z.rm=Math.min(999,Math.max(0,d.rm|0))}
 /* The host advances one uninterrupted revive per target. Peers send intent with their regular movement snapshot. */
 const zReviveRadius=2.6,zReviveReach=1.18,zReviveGrace=2;
@@ -9641,8 +9642,8 @@ function zCommon(dt){const z=zq;if(!P.dead&&t0-lastHit>(z.perks.rev?2:6)&&P.hp<P
  if(P.dead&&z.dash.t>0)z.dash.t=0;zDashTick(dt);zPapTick(dt);zPuTick(dt);zPush(dt);zGutTick(dt);zAnim(dt);if(z.jupiter)jupiterTick(dt);zQuestTick(dt);zInteract();if(z.barricade)lockboxHold();zMarkers();zProne();if(typeof estTick=='function')estTick(dt)}
 function zomTick(dt){const z=zq;if(!z||mode!='Zombies')return;if(sdGameRuntime?.managedZombies()){if(!sdGameRuntime.aiDisabled())zMove(dt);zCommon(dt);zboxes.forEach((o,i)=>zBoxTick(o,i,dt,1));zHud();return}const M=MAPS[sel.map];
  let alive=0;for(const b of bots)if(b.zom&&b.al&&!b.zquestBoss&&!b.zquestAdd)alive++;
- if(!zQuestActive()&&z.st=='prep'){z.tm-=dt;if(z.tm<=0)zNewRound()}
- else if(!zQuestActive()){z.spT-=dt;if(z.toSpawn>0&&z.spT<=0){const room=Math.min(24,6+z.r*2)-alive;if(room>0){const n=Math.min(room,z.toSpawn,2+(z.r>3?1:0)+(z.r>8?1:0));for(let i=0;i<n;i++){const big=z.brutes>0&&(z.toSpawn-i<=z.brutes||Math.random()<.2);if(big)z.brutes--;zSpawn(M,big)}z.toSpawn-=n;z.spT=Math.max(1.2,3.2-z.r*.12)}else z.spT=.4}
+ if(!z.modWavePaused&&!zQuestActive()&&z.st=='prep'){z.tm-=dt;if(z.tm<=0)zNewRound()}
+ else if(!z.modWavePaused&&!zQuestActive()){z.spT-=dt;if(z.toSpawn>0&&z.spT<=0){const room=Math.min(24,6+z.r*2)-alive;if(room>0){const n=Math.min(room,z.toSpawn,2+(z.r>3?1:0)+(z.r>8?1:0));for(let i=0;i<n;i++){const big=z.brutes>0&&(z.toSpawn-i<=z.brutes||Math.random()<.2);if(big)z.brutes--;zSpawn(M,big)}z.toSpawn-=n;z.spT=Math.max(1.2,3.2-z.r*.12)}else z.spT=.4}
   if(z.toSpawn<=0&&alive<=0)zEndRound()}
  z.fl-=dt;if(z.fl<=0&&zgr){z.fl=.35;zfls={};for(const pl of zPlayers())zfls[pl.id]=zFlow(pl)}
  if(!z.main?.fight&&!sdGameRuntime?.aiDisabled())zMove(dt);zCommon(dt);zboxes.forEach((o,i)=>zBoxTick(o,i,dt,1));
@@ -10699,7 +10700,7 @@ function chalkMake(k,cost,mat){const W_=1024,H_=512,cv=document.createElement('c
  /* text first, so a wall is never blank; the traced outline follows */
  finish();try{const url=typeof ZMELEE!='undefined'&&ZMELEE[k]?objImg('chalk-'+k,()=>objBuild(k=='NF'?'nfists':'katana')):wImg(k);if(url){const im=new Image();im.onload=()=>draw(im);im.onerror=()=>draw(null);im.src=url}else draw(null)}catch(e){draw(null)}}
 function estWall(m){const k=m.k;if(!ZMELEE[k]&&!W[k])return;const g=new THREE.Group(),f=eFace(m.f),[fx,fz]=eFwd(m.f),height=m.y??1.75,scale=m.scale??1;g.position.set(m.x,zObjectFloor(m.x,m.z),m.z);g.rotation.y=f;const o={g,k,m,glow:0,pop:0};
- const cost=ZMELEE[k]?ZMELCOST[k]:zWallCost(k),mat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,opacity:.7,side:THREE.DoubleSide});o.chalk=mat;
+ const cost=ZMELEE[k]?ZMELCOST[k]:m.modPrice??zWallCost(k),mat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,opacity:.7,side:THREE.DoubleSide});o.chalk=mat;
  const pl=new THREE.Mesh(EG.pl,mat);pl.position.set(0,height,.03);pl.scale.set(2.3*scale,1.15*scale,1);g.add(pl);
  setTimeout(()=>chalkMake(k,cost,mat),20+(EST.objs.walls.length%12)*45);
  o.sp={x:m.x+fx*.9,y:height+.35,z:m.z+fz*.9,col:0xe8ecff,I:.3,d:5.5,fl:.12,ph:erand()*9,cur:0,want:0,L:null};EST.spots.push(o.sp);
@@ -10710,7 +10711,7 @@ function estWall(m){const k=m.k;if(!ZMELEE[k]&&!W[k])return;const g=new THREE.Gr
    if(d.x*x+d.y*y+d.z*z<.965*Math.hypot(x,y,z))return '';
   }
   return zWallTxt(k);
- },cost:()=>zWallCostNow(k),act:()=>zBuyWall(k,[m.x+fx*.6,m.z+fz*.6,m.y])})}
+ },cost:()=>zWallCostNow(k,m.modPrice),act:()=>zBuyWall(k,[m.x+fx*.6,m.z+fz*.6,m.y],m.modPrice)})}
 function estWallTick(o,dt,t){const near=Math.hypot(P.x-o.m.x,P.z-o.m.z)<7;o.glow+=((near?1:0)-o.glow)*Math.min(1,dt*4);
  o.chalk.opacity=Math.min(1,(.66+.34*o.glow)*(.93+.07*Math.sin(t*2.1+o.m.x*3))+Math.max(0,o.pop)*.3);o.sp.I=.2+.45*o.glow;
  if(o.pop>0){o.pop-=dt*1.6;if(o.pop>.7&&!o.pd){o.pd=1;const[fx,fz]=eFwd(o.m.f);try{burst(V(o.m.x+fx*.25,(o.m.y??1.75)-.05,o.m.z+fz*.25),22,0xf4efe0,2.4,1.1,.06)}catch(e){}}if(o.pop<=0)o.pd=0}}

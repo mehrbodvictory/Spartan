@@ -1892,6 +1892,18 @@ const modKit = (() => {
  };
  const asset=text(160),patchAt=tuple(num(-512,512),num(-512,512));
  const region={at:patchAt,radius:num(.1,512)};
+ const roomId=int(0,255);
+ const mapModes=arr(choice(...bases),1,bases.length);
+ const mapFormat=(position)=>({
+  spawns:arr(position,1,96),blueSpawns:arr(position,1,48),redSpawns:arr(position,1,48),
+  zombieSpawns:arr(obj({at:position,room:roomId},['at']),1,256),
+  rooms:arr(obj({id:roomId,name:text(40),open:{type:'boolean'}},['id']),1,256),
+  doors:arr(obj({at:position,name:text(40),size:tuple(num(.5,8),num(.5,8)),cost:int(0,25000),rooms:tuple(roomId,roomId),
+   material:choice('wood','stone','iron','glass','airlock'),approach:position},['at','name','size','cost','rooms']),0,96),
+  stations:arr(obj({at:position,kind:choice('rev','vit','quick','dbl','stam','mule','crypt','pap','box','wall','ammo'),
+   facing:choice('N','S','E','W'),weapon,cost:int(0,25000)},['at','kind']),0,128)
+ });
+ const mapType={kind:choice('arena','zombies'),zm:{type:'boolean'},modes:mapModes};
  const mapTexture={file:asset,tileSize:num(.08,120),roughness:num(0,1),metalness:num(0,1)};
  const vehicleStats=obj({
   size:tuple(num(.5,12),num(.5,12),num(.5,12)),topSpeed:num(1,80),acceleration:num(1,80),
@@ -1913,35 +1925,31 @@ const modKit = (() => {
     },['parts','grip','foregrip','muzzle'])
    },['id','name','base']),0,16),
    maps:arr(obj({
-    ...named,kind:choice('arena','zombies'),halfSize:int(14,96),sky:color,ground:color,wall:color,
+    ...named,...mapType,extends:text(60),halfSize:int(14,96),sky:color,ground:color,wall:color,
     surface:choice(...surfaces.slice(0,-2)),night:{type:'boolean'},
     lighting:obj({sunColor:color,ambientColor:color,sunIntensity:num(0,8),ambientIntensity:num(0,8),
      fogNear:num(0,250),fogFar:num(1,500),fogColor:color}),
     platform:obj({halfSize:tuple(num(5,75),num(5,75)),drop:num(8,60),depth:num(.5,10)},['halfSize','drop']),
     ramps:arr(obj({at,size:tuple(num(1,40),num(2,60)),rise:num(.2,12),
      risesToward:choice('north','south','east','west'),color},['at','size','rise','risesToward','color']),0,32),
-    boxes:arr(obj(prop,['at','size','color']),0,340),
-    props:arr(obj({...prop,shape:choice('box','cylinder','sphere','cone')},['at','size','color']),0,220),
+    boxes:arr(obj(prop,['at','size','color']),0,1600),
+    props:arr(obj({...prop,shape:choice('box','cylinder','sphere','cone')},['at','size','color']),0,700),
     lights:arr(obj({at,height:num(.5,30),color,intensity:num(.1,5),radius:num(2,36)},['at','height','color','intensity','radius']),0,8),
-    spawns:arr(at,1,32),blueSpawns:arr(at,1,16),redSpawns:arr(at,1,16),
-    flags:tuple(at,at),zones:tuple(at,at,at),
-    zombieSpawns:arr(obj({at,room:int(0,32)},['at']),1,36),
-    doors:arr(obj({at,name:text(40),size:tuple(num(.5,8),num(.5,8)),cost:int(0,25000),rooms:tuple(int(0,32),int(0,32))},['at','name','size','cost','rooms']),0,16),
-    stations:arr(obj({at,kind:choice('rev','vit','quick','dbl','stam','mule','crypt','pap','box','wall','ammo'),facing:choice('N','S','E','W'),weapon,cost:int(0,25000)},['at','kind']),0,32)
-   },['id','name','kind','halfSize','boxes']),0,8),
+    flags:tuple(at,at),zones:tuple(at,at),...mapFormat(patchAt)
+   },['id','name']),0,32),
    mapPatches:arr(obj({
-    map:text(60),sky:color,ground:color,wall:color,surface:choice(...surfaces.slice(0,-2)),
+    map:text(60),...mapType,...mapFormat(patchAt),sky:color,ground:color,wall:color,surface:choice(...surfaces.slice(0,-2)),
     groundTexture:obj(mapTexture,['file']),
     textures:arr(obj({...mapTexture,surface:choice(...surfaces,'flat','foliage','glassL'),...region},['surface','file']),0,48),
     removeBoxes:arr(obj(region,['at','radius']),0,80),removeProps:arr(obj(region,['at','radius']),0,80),
     replaceBoxes:{type:'boolean'},replaceProps:{type:'boolean'},
-    boxes:arr(obj({...prop,at:patchAt},['at','size','color']),0,340),
-    props:arr(obj({...prop,at:patchAt,shape:choice('box','cylinder','sphere','cone')},['at','size','color']),0,220),
+    boxes:arr(obj({...prop,at:patchAt},['at','size','color']),0,1600),
+    props:arr(obj({...prop,at:patchAt,shape:choice('box','cylinder','sphere','cone')},['at','size','color']),0,700),
     models:arr(obj({
      file:asset,at:patchAt,elevation:num(-16,72),scale:num(.01,48),rotation:num(-360,360),
      color,texture:asset
     },['file','at']),0,48)
-   },['map']),0,24),
+   },['map']),0,48),
    playlists:arr(obj({
     ...named,base:choice(...bases),map:text(60),primary:weapon,secondary:weapon,
     vehicle:obj({body:choice('kart','sports-car','truck','bike'),color,camoFrom:choice('primary','secondary'),stats:vehicleStats}),
@@ -2047,40 +2055,39 @@ const modKit = (() => {
   function checkWeapon(value,path){
    if(value.startsWith('@')? !sections.weapons.has(value.slice(1)): !weaponBases.includes(value))fail(path,'unknown weapon '+value);
   }
-  for(const map of sections.maps.values()){
-   const path='maps.'+map.id;
-   if(map.lighting&&(map.lighting.fogNear??30)>=(map.lighting.fogFar??110))
-    fail(path+'.lighting','fogFar must be greater than fogNear');
-   for(const ramp of map.ramps||[]){
-    const [x,z]=ramp.at,[width,length]=ramp.size,eastWest=['east','west'].includes(ramp.risesToward);
-    if(pack.version!==4||map.kind!=='arena'||ramp.rise/ramp.size[1]>.55)
-     fail(path+'.ramps','ramps need a v4 arena and a rise no steeper than 0.55 metres per metre');
-    const bounds=map.platform?.halfSize??[map.halfSize,map.halfSize];
-    if(Math.abs(x)+(eastWest?length:width)/2>bounds[0]||Math.abs(z)+(eastWest?width:length)/2>bounds[1])
-     fail(path+'.ramps','keep the full ramp inside the arena floor');
-   }
-   if(map.platform&&(pack.version!==4||map.kind!=='arena'||map.platform.halfSize.some(n=>n>map.halfSize-4)))
-    fail(path+'.platform','requires a v4 arena and at least four metres beyond each edge');
-   for(const [x,z] of map.platform?map.spawns||[]:[]){
-    const [hx,hz]=map.platform.halfSize;
-    if(Math.abs(x)>hx-2||Math.abs(z)>hz-2)fail(path+'.spawns','spawn at least two metres inside the platform');
-   }
-   const checkPoint=(point,field,margin=1)=>{
-    if(point.some(v=>Math.abs(v)>map.halfSize-margin))fail(path+'.'+field,'position is outside the map');
+  const patched=new Map();
+  const zombiesFields=['zombieSpawns','rooms','doors','stations'];
+  function effectiveMap(def,base){
+   const modes=def.modes??(def.kind!==undefined||def.zm!==undefined?null:base?.modModes);
+   const zm=modes?modes.includes('Zombies'):def.zm??(def.kind!==undefined?def.kind==='zombies':!!base?.zm);
+   return {H:def.halfSize??base?.H,zm,modModes:modes,spawns:def.spawns??base?.modSpawns?.all??(base?.ps?[base.ps]:null),
+    zs:def.zombieSpawns??base?.zs?.map(([x,z,room])=>({at:[x,z],room})),
+    dr:def.doors??base?.dr?.map(door=>({rooms:[door.a,door.b]})),links:def.doors&&def.rooms?null:base?.links};
+  }
+  function validateMap(def,path,base){
+   const map=effectiveMap(def,base),H=map.H;
+   if(new Set(def.modes||[]).size!==(def.modes||[]).length)fail(path+'.modes','duplicate game mode');
+   if(def.modes&&def.zm!==undefined&&def.zm!==map.zm)fail(path+'.zm','must agree with whether modes includes Zombies');
+   if(!map.zm&&zombiesFields.some(field=>hasOwn(def,field)))fail(path,'Zombies fields require Zombies in modes, kind "zombies", or zm:true');
+   if(map.zm&&((!base?.catalogOnly||!base.zm||def.spawns)&&!map.spawns?.length||
+      (!base?.catalogOnly||!base.zm||def.zombieSpawns)&&!map.zs?.some(spawn=>!spawn.room)))
+    fail(path,'Zombies maps need a player spawn and at least one zombie spawn in room 0');
+   const checkPoint=(point,field,margin=2)=>{
+    if(point.some(v=>Math.abs(v)>H-margin))fail(path+'.'+field,'position is outside the map');
    };
-   for(const field of ['spawns','blueSpawns','redSpawns','flags','zones']){
-    for(const point of map[field]||[])checkPoint(point,field,2);
-   }
-   for(const field of ['boxes','props','lights','doors','stations','zombieSpawns']){
-    for(const item of map[field]||[])checkPoint(item.at,field,field==='boxes'||field==='props'?0:2);
-   }
-   if(map.kind==='zombies'&&(!map.spawns||!map.zombieSpawns?.some(spawn=>!spawn.room)))fail(path,'Zombies maps need a player spawn and at least one zombie spawn in room 0');
-   if(map.kind==='arena'&&(map.zombieSpawns||map.doors||map.stations))fail(path,'Zombies fields require kind "zombies"');
-   for(const point of [...(map.spawns||[]),...(map.blueSpawns||[]),...(map.redSpawns||[]),...(map.zombieSpawns||[]).map(spawn=>spawn.at)]){
-    if(map.boxes.some(box=>(box.elevation||0)<2&&Math.abs(point[0]-box.at[0])<box.size[0]/2+.45&&Math.abs(point[1]-box.at[1])<box.size[2]/2+.45))fail(path,'spawn at '+point.join(', ')+' is blocked by a solid box');
+   for(const field of ['spawns','blueSpawns','redSpawns','flags','zones'])
+    for(const point of def[field]||[])checkPoint(point,field);
+   for(const field of ['doors','stations','zombieSpawns','lights'])
+    for(const item of def[field]||[]){checkPoint(item.at,field);if(item.approach)checkPoint(item.approach,field+'.approach');}
+   if(def.id)for(const field of ['boxes','props'])
+    for(const item of def[field]||[])checkPoint(item.at,field,0);
+   for(const point of [...(def.spawns||[]),...(def.blueSpawns||[]),...(def.redSpawns||[]),...(def.zombieSpawns||[]).map(spawn=>spawn.at)]){
+    if((def.boxes||[]).some(box=>(box.elevation||0)<2&&(box.elevation||0)+box.size[1]>.32&&
+       Math.abs(point[0]-box.at[0])<box.size[0]/2+.45&&Math.abs(point[1]-box.at[1])<box.size[2]/2+.45))
+     fail(path,'spawn at '+point.join(', ')+' is blocked by a solid box');
    }
    const singles=new Set();
-   for(const station of map.stations||[]){
+   for(const station of def.stations||[]){
     if(!['box','wall','ammo'].includes(station.kind)){
      if(singles.has(station.kind))fail(path+'.stations','duplicate '+station.kind+' station');
      singles.add(station.kind);
@@ -2090,19 +2097,72 @@ const modKit = (() => {
     if(station.cost!==undefined&&station.kind!=='wall')fail(path+'.stations.cost','only wall buys support custom prices');
     if(station.weapon)checkWeapon(station.weapon,path+'.stations.weapon');
    }
-   const rooms=new Set([0]);
-   for(let i=0;i<(map.doors?.length||0);i++){
-    for(const {rooms:[a,b]} of map.doors){
-     if(rooms.has(a)||rooms.has(b)){rooms.add(a);rooms.add(b)}
-    }
+   const ids=new Set([0]),rooms=new Set([0]);
+   for(const room of def.rooms||[]){
+     ids.add(room.id);if(room.open)rooms.add(room.id);
    }
-   if(map.zombieSpawns?.some(spawn=>!rooms.has(spawn.room||0)))fail(path+'.zombieSpawns','each spawn room must connect to room 0 through doors');
+   if(def.rooms&&new Set(def.rooms.map(room=>room.id)).size!==def.rooms.length)fail(path+'.rooms','duplicate room ID');
+   const edges=[...(map.dr||[]).map(door=>door.rooms),...(map.links||[])];
+   if(def.doors?.some(door=>door.rooms[0]===door.rooms[1]))fail(path+'.doors','a door must connect distinct rooms');
+   if(def.rooms&&(edges.some(edge=>edge.some(room=>!ids.has(room)))||map.zs?.some(spawn=>!ids.has(spawn.room||0))))
+    fail(path+'.rooms','declare each room used by doors and zombie spawns');
+   for(let i=0;i<edges.length;i++)
+    for(const [a,b] of edges)if(rooms.has(a)||rooms.has(b)){rooms.add(a);rooms.add(b)}
+   if(map.zm&&(def.zombieSpawns||def.doors||def.rooms)&&(!base?.catalogOnly||!base.zm||def.doors)&&
+      map.zs?.some(spawn=>!rooms.has(spawn.room||0)))
+    fail(path+'.zombieSpawns','each spawn room must be open or connect to room 0 through doors');
+   return map;
+  }
+  for(const patch of pack.mapPatches||[]){
+   const key=currentMapName(patch.map),path='mapPatches.'+patch.map;
+   const map=hasOwn(MAPS,key)&&MAPS[key];
+   if(!map||key.startsWith('@')||map.modName)fail(path,'choose a built-in map');
+   if(patched.has(key))fail(path,'combine edits to this map in one patch');
+   patched.set(key,validateMap(patch,path,map));
+   for(const texture of patch.textures||[]){
+    if(Boolean(texture.at)!==(texture.radius!==undefined))fail(path+'.textures','provide both at and radius for a local texture');
+    modImageAsset(pack,texture.file,path);
+   }
+   if(patch.groundTexture)modImageAsset(pack,patch.groundTexture.file,path);
+   const models=new Set();
+   for(const model of patch.models||[]){
+    if(!models.has(model.file)){modObjAsset(pack,model.file,path);models.add(model.file)}
+    if(model.texture)modImageAsset(pack,model.texture,path);
+   }
+  }
+  const customMaps=new Map();
+  for(const map of sections.maps.values()){
+   const path='maps.'+map.id,key=currentMapName(map.extends);
+   const stock=key&&hasOwn(MAPS,key)&&MAPS[key];
+   if(key&&(!stock||key.startsWith('@')||stock.modName))fail(path+'.extends','choose a built-in map ID');
+   if(stock&&map.halfSize!==undefined&&map.halfSize!==stock.H)fail(path+'.halfSize','inherited maps keep the stock map bounds');
+   if(!stock&&(!map.halfSize||!map.boxes||(!map.kind&&!map.modes&&map.zm===undefined)))
+    fail(path,'standalone maps need halfSize, boxes, and kind, modes or zm');
+   const effective=validateMap(map,path,stock);
+   if(map.lighting&&(map.lighting.fogNear??30)>=(map.lighting.fogFar??110))
+    fail(path+'.lighting','fogFar must be greater than fogNear');
+   for(const ramp of map.ramps||[]){
+    const [x,z]=ramp.at,[width,length]=ramp.size,eastWest=['east','west'].includes(ramp.risesToward);
+    if(pack.version!==4||effective.zm||ramp.rise/ramp.size[1]>.55)
+     fail(path+'.ramps','ramps need a v4 arena and a rise no steeper than 0.55 metres per metre');
+    const bounds=map.platform?.halfSize??[effective.H,effective.H];
+    if(Math.abs(x)+(eastWest?length:width)/2>bounds[0]||Math.abs(z)+(eastWest?width:length)/2>bounds[1])
+     fail(path+'.ramps','keep the full ramp inside the arena floor');
+   }
+   if(map.platform&&(stock||pack.version!==4||effective.zm||map.platform.halfSize.some(n=>n>effective.H-4)))
+    fail(path+'.platform','requires a standalone v4 arena and at least four metres beyond each edge');
+   for(const [x,z] of map.platform?map.spawns||[]:[]){
+    const [hx,hz]=map.platform.halfSize;
+    if(Math.abs(x)>hx-2||Math.abs(z)>hz-2)fail(path+'.spawns','spawn at least two metres inside the platform');
+   }
+   customMaps.set(map.id,effective);
   }
   for(const game of sections.playlists.values()){
    const path='playlists.'+game.id, zombies=game.base==='Zombies';
    const key=currentMapName(game.map),custom=key.startsWith('@'),map=custom?sections.maps.get(key.slice(1)):hasOwn(MAPS,key)&&MAPS[key];
    if(!map)fail(path+'.map','unknown map '+game.map);
-   if((custom?map.kind==='zombies':!!map.zm)!==zombies)fail(path+'.map','map kind must match the game mode');
+   const supported=custom?customMaps.get(map.id):patched.get(key)||map;
+   if(!mapSupportsMode(supported,game.base))fail(path+'.map','map does not support '+game.base);
    if(game.base==='Vehicle Arena'){
     if(pack.version!==4||!custom||!map.platform||!map.spawns||map.spawns.length<2)
      fail(path,'Vehicle Arena requires a v4 arena with a platform and at least two spawns');
@@ -2112,7 +2172,7 @@ const modKit = (() => {
      if(new Set(rotation).size!==rotation.length)fail(path+'.rounds.maps','use distinct platform maps');
      for(const id of rotation){
       const entry=id.startsWith('@')&&sections.maps.get(id.slice(1));
-      if(!entry?.platform||entry.kind!=='arena'||entry.spawns?.length<2||!entry.spawns)
+      if(!entry?.platform||!mapSupportsMode(customMaps.get(entry.id),'Vehicle Arena')||entry.spawns?.length<2||!entry.spawns)
        fail(path+'.rounds.maps','each entry needs a native arena platform and at least two spawns');
      }
     }
@@ -2134,8 +2194,8 @@ const modKit = (() => {
       if(!objective.count||objective.at||objective.radius||objective.seconds||game.bots===0)fail(step,'eliminate needs a count and at least one bot');
      }else{
       if(!objective.at||objective.count||(objective.kind==='hold')!==(objective.seconds!==undefined))fail(step,'use a position and optional radius; hold also needs seconds');
-      if(objective.at.some(v=>Math.abs(v)>((custom?map.halfSize:map.H)-2)))fail(step+'.at','position is outside the map');
-      if(custom&&map.boxes.some(box=>(box.elevation||0)<2&&Math.abs(objective.at[0]-box.at[0])<box.size[0]/2&&Math.abs(objective.at[1]-box.at[1])<box.size[2]/2))fail(step+'.at','position is inside a solid box');
+      if(objective.at.some(v=>Math.abs(v)>(supported.H-2)))fail(step+'.at','position is outside the map');
+      if(custom&&map.boxes?.some(box=>(box.elevation||0)<2&&Math.abs(objective.at[0]-box.at[0])<box.size[0]/2&&Math.abs(objective.at[1]-box.at[1])<box.size[2]/2))fail(step+'.at','position is inside a solid box');
      }
     }
    }else if(game.objectives||game.deathLimit!==undefined)fail(path,'objectives and deathLimit require Objective Course');
@@ -2145,26 +2205,13 @@ const modKit = (() => {
    if(zombies&&(game.bots!==undefined||game.botWeapons))fail(path,'Zombies uses waves instead of arena bots');
    for(const weapon of [game.primary,game.secondary,...(game.botWeapons||[]),...(game.weaponLadder||[])].filter(Boolean))checkWeapon(weapon,path+'.weapon');
   }
-  const patched=new Set();
-  for(const patch of pack.mapPatches||[]){
-   const key=currentMapName(patch.map),label='mapPatches.'+patch.map,map=hasOwn(MAPS,key)&&MAPS[key];
-   if(!map||key.startsWith('@')||map.modName)fail(label,'choose a built-in map');
-   if(patched.has(key))fail(label,'combine edits to this map in one patch');
-   patched.add(key);
-   for(const texture of patch.textures||[]){
-    if(Boolean(texture.at)!==(texture.radius!==undefined))fail(label+'.textures','provide both at and radius for a local texture');
-    modImageAsset(pack,texture.file,label);
-   }
-   if(patch.groundTexture)modImageAsset(pack,patch.groundTexture.file,label);
-   const models=new Set();
-   for(const model of patch.models||[]){
-    if(!models.has(model.file)){modObjAsset(pack,model.file,label);models.add(model.file)}
-    if(model.texture)modImageAsset(pack,model.texture,label);
-   }
-  }
   return pack;
  }
- return {schema,example,validate,validateStructure};
+ function checkMapItem(field,value,H){
+  check(value,mapFormat(patchAt)[field].items,'zombies.'+field);
+  if(value.at.some(coordinate=>Math.abs(coordinate)>H-2))fail('zombies.'+field,'position is outside the map');
+ }
+ return {schema,example,validate,validateStructure,checkMapItem};
 })();
 
 function modWeaponKey(id){
@@ -2237,7 +2284,8 @@ function modMapPreview(def){
 }
 function modPaintMapCards(root){
  for(const card of $$(root+' [data-map-art]')){
-  const art=MAPS[card.dataset.mapArt]?.modArt;
+  const map=MAPS[card.dataset.mapArt],art=map?.modArt;
+  if(map?.modBaseMap)card.dataset.mapArt=map.modBaseMap;
   if(art)card.style.setProperty('--map-shot','url("'+art+'")');
   else card.style.removeProperty('--map-shot');
  }
@@ -2288,29 +2336,95 @@ function attachModRamps(map,definitions){
   }
  };
 }
-function installModMaps(maps){
- const shapes={box:'b',cylinder:'c',sphere:'s',cone:'k'};
- const pieces = part => {
-  const [x,z]=part.at,[w,h,d]=part.size,y=part.elevation||0;
-  return [x,z,w,d,y+h,y,modColor(part.color)];
- };
- for(const def of maps){
-  const boxes=def.boxes.map(box=>[...pieces(box),box.material]);
-  const props=(def.props||[]).map(prop=>[...pieces(prop),prop.material==='glow'&&(!prop.shape||prop.shape==='box')?'e':prop.material==='glass'&&(!prop.shape||prop.shape==='box')?'g':shapes[prop.shape||'box'],prop.material]);
-  const map={
-   d:def.description||((def.kind==='zombies'?'Zombies':'Arena')+' · '+def.halfSize*2+' × '+def.halfSize*2+' m'),modName:def.name,modArt:modMapPreview(def),H:def.halfSize,sky:modColor(def.sky||'#8fadc2'),
-   gr:modColor(def.ground||'#747874'),bc:modColor(def.wall||'#626d78'),gt:def.surface||'concrete',
-   skyk:def.night?'night':undefined,hemi:def.night?.4:.88,sunI:def.night?.24:.72,
-   fb:def.flags,zn:def.zones,modSpawns:{all:def.spawns,A:def.blueSpawns,B:def.redSpawns},
-   lights:(def.lights||[]).map(light=>[light.at[0],light.height,light.at[1],modColor(light.color),light.intensity,light.radius]),
-   b(){this._v=props;return boxes}
+function modStockMap(id){
+ const stock=MAPS[id],map={...stock,_v:[]};
+ // Older generators write loose props through their original map key.
+ for(const field of ['b','deco','post']){
+  const hook=stock[field];
+  if(!hook)continue;
+  map[field]=function(...args){
+   const original=MAPS[id];
+   MAPS[id]=this;
+   try{return hook.apply(this,args)}finally{MAPS[id]=original}
   };
+ }
+ map.modBaseMap=id;
+ return map;
+}
+function modZDoor(door){
+ return {x:door.at[0],z:door.at[1],w:door.size[0],d:door.size[1],n:door.name,c:door.cost,
+  a:door.rooms[0],b:door.rooms[1],s:door.material||'wood',approach:door.approach};
+}
+function modZStation(station){
+ return {x:station.at[0],z:station.at[1],t:station.kind,f:(station.facing||'N').toLowerCase(),
+  k:modWeaponKey(station.weapon),modPrice:station.cost};
+}
+function modMapGameplay(map,def){
+ const stockZombies=!!map.zm;
+ if(def.modes!==undefined)map.modModes=def.modes.slice();
+ else if(def.zm!==undefined||def.kind!==undefined)delete map.modModes;
+ if(map.modModes)map.zm=map.modModes.includes('Zombies');
+ else if(def.zm!==undefined||def.kind!==undefined)map.zm=def.zm??def.kind==='zombies';
+ if(def.spawns||def.blueSpawns||def.redSpawns){
+  const previous=map.modSpawns||{};
+  map.modSpawns={all:def.spawns??previous.all,A:def.blueSpawns??previous.A,B:def.redSpawns??previous.B};
+ }
+ if(!map.zm)return;
+ if(def.spawns)map.ps=def.spawns[0];
+ if(def.zombieSpawns){
+  map.zs=def.zombieSpawns.map(spawn=>[...spawn.at,spawn.room||0]);
+  // A supplied spawn list always drives the stock wave scheduler.
+  delete map.spawn;
+ }
+ if(def.rooms)map.modRooms=def.rooms.map(room=>({...room}));
+ if(def.doors){map.dr=def.doors.map(modZDoor);if(def.rooms)map.links=[]}
+ if(def.stations){
+  map.mc=def.stations.map(modZStation);
+  delete map.modWallCosts;
+ }
+ map.dr??=[];map.mc??=[];
+ if(!stockZombies||def.zombieSpawns)map.modZTerrain=true;
+ if(!stockZombies){
+  const post=map.post;
+  map.nf=0;map.day??=map.skyk!=='night';
+  map.post=function(group){
+   post?.call(this,group);
+   EST.tm=0;EST.dyn=[];EST.spots=[];EST.mapG=group;
+   EST.pool=Array.from({length:4},()=>{
+    const L=new THREE.PointLight(0xffffff,0,18,1.6);group.add(L);return {L,s:null};
+   });
+  };
+ }
+}
+function installModMaps(maps){
+ for(const def of maps){
+  const source=currentMapName(def.extends),stock=source?modStockMap(source):null;
+  const props=(def.props||[]).map(part=>modPatchPart(part,true));
+  const boxes=(def.boxes||[]).map(part=>modPatchPart(part,false));
+  const map=stock||{H:def.halfSize,sky:0x8fadc2,gr:0x747874,bc:0x626d78,gt:'concrete',hemi:.88,sunI:.72};
+  const build=map.b;
+  map.b=function(){
+   const base=build?.call(this)||[];
+   this._v=[...(this._v||[]),...props];
+   return [...base,...boxes];
+  };
+  map.d=def.description??stock?.d??('Custom map · '+map.H*2+' × '+map.H*2+' m');
+  map.modName=def.name;
+  if(!stock)map.modArt=modMapPreview({...def,boxes:def.boxes||[]});
+  for(const [field,key] of Object.entries({sky:'sky',ground:'gr',wall:'bc'}))
+   if(def[field])map[key]=modColor(def[field]);
+  if(def.surface)map.gt=def.surface;
+  if(def.flags)map.fb=def.flags;
+  if(def.zones)map.zn=def.zones;
+  if(def.night!==undefined){
+   map.skyk=def.night?'night':undefined;map.hemi=def.night?.4:.88;map.sunI=def.night?.24:.72;
+   map.day=!def.night;
+  }
+  if(def.lights)map.lights=[...(map.lights||[]),...def.lights.map(light=>[light.at[0],light.height,light.at[1],modColor(light.color),light.intensity,light.radius])];
   if(def.lighting){
-   const L=def.lighting;
-   Object.assign(map,{sunC:L.sunColor===undefined?undefined:modColor(L.sunColor),
-    hemiC:L.ambientColor===undefined?undefined:modColor(L.ambientColor),
-    fogN:L.fogNear,fogF:L.fogFar,fogColor:L.fogColor===undefined?undefined:modColor(L.fogColor),
-    sunI:L.sunIntensity??map.sunI,hemi:L.ambientIntensity??map.hemi});
+   const fields={sunColor:'sunC',ambientColor:'hemiC',fogColor:'fogColor',fogNear:'fogN',fogFar:'fogF',sunIntensity:'sunI',ambientIntensity:'hemi'};
+   for(const [key,field] of Object.entries(fields))
+    if(def.lighting[key]!==undefined)map[field]=key.endsWith('Color')?modColor(def.lighting[key]):def.lighting[key];
   }
   if(def.platform){
    const {halfSize:[x,z],drop,depth=4}=def.platform;
@@ -2324,20 +2438,7 @@ function installModMaps(maps){
     }});
    boxes.unshift([0,0,x*2,z*2,0,-Math.min(depth,drop),map.bc,def.surface||'concrete']);
   }
-  if(def.kind==='zombies'){
-   Object.assign(map,{zm:1,nf:0,day:!def.night,ps:def.spawns[0],
-    post(group){
-     EST.tm=0;
-     EST.pool=Array.from({length:Math.min(4,(def.stations||[]).length)},()=>{
-      const L=new THREE.PointLight(0xffffff,0,18,1.6);group.add(L);return {L,s:null};
-     });
-    },
-    zs:def.zombieSpawns.map(spawn=>[...spawn.at,spawn.room||0]),
-    dr:(def.doors||[]).map(door=>({x:door.at[0],z:door.at[1],w:door.size[0],d:door.size[1],n:door.name,c:door.cost,a:door.rooms[0],b:door.rooms[1],s:'wood'})),
-    modWallCosts:new Map((def.stations||[]).filter(station=>station.kind==='wall'&&station.cost!==undefined).map(station=>[modWeaponKey(station.weapon),station.cost])),
-    mc:(def.stations||[]).map(station=>({x:station.at[0],z:station.at[1],t:station.kind,f:(station.facing||'N').toLowerCase(),k:modWeaponKey(station.weapon),c:station.cost??(station.kind==='wall'?1000:500)}))
-   });
-  }
+  modMapGameplay(map,def);
   if(def.ramps?.length)attachModRamps(map,def.ramps);
   MAPS['@'+def.id]=map;
  }
@@ -2850,6 +2951,8 @@ function modAuthorPrompt(){
   'CLI. In the game folder, use node tools/mod-kit.cjs pack FOLDER OUT.sdmod, validate FILE.sdmod, or unpack FILE.sdmod NEW_FOLDER. pack generates per-file and package SHA-256 hashes. node tools/mod-kit.cjs types prints the TypeScript declarations included below. The game also accepts a single JSON file directly.',
   'SOURCE EDITS. files can shadow any virtual path. engine.replace maps any virtual path to a packaged path, or null to remove it. assetOverrides works for any packaged asset. engine.patches uses exact find text and a replace string, with count defaulting to one. Patches apply in listed order to the resolved virtual files. engine.order replaces the classic script order completely; engine.scripts appends same-scope code after it. Default order: '+engineScripts.join(', ')+'. Classic files share a scope, including internal variables such as W, MAPS, MODES, P, bots, R, S and C. engine.styles appends CSS. Set engine.adapter:false to drop the convenience adapter, or supply your own adapter. For engine edits that replace DOM or lifecycle functions, update the dependent code too. engine.page overrides entry. The shipped sd-game-loader calls SpartanMod.engine.start(). A custom entry can call that after supplying the DOM the stock code expects, or omit it and run only your own code. engine.bootstrap:"manual" opts out of automatic module startup for a custom page. Call SpartanMod.engine.runModules() explicitly when ready.',
   'REGISTRIES. Built-in table overrides are {override:"weapon:AR",op:"merge",value:{d:35}}, {override:"mode:Slayer",op:"remove"}, or {override:"weapon:AR",with:"@my-mod/rifle"}. For fields inside objects or arrays use {override:"weapon:AR",op:"patch",patches:[{op:"replace",path:"/d",value:35}]}. Patch paths use JSON Pointer; add, replace and remove are supported. Use an exact ID from the catalogue. Available stock table kinds: weapon, map, mode, attachment, perk, throwable, operator, streak, zombie-perk, calling-card, emblem. A merge is shallow. Unknown kinds are available through the open registry for your code to consume. A roster/menu or renderer can depend on additional internal tables. For new behavior, edit the dependent source or register your own types in scripts; a bare data object does not create new physics, animation or game rules automatically.',
+  'STOCK MAP INHERITANCE. Add maps:[{id:"fort",name:"Fort Survival",extends:"Blockfort",modes:["Scripted","Zombies"],spawns:[[0,15]],zombieSpawns:[{at:[-12,12],room:0}]}]. Use map:"@fort" in playlists. Map patches can set the same modes, spawn arrays, rooms, doors and stations using the original ID. Room 0 is always open. Rooms use numeric ids with optional name and open. Doors connect two room IDs. Map positions are [x,z]. Use node tools/mod-kit.cjs maps to discover stock IDs, and validate FILE.sdmod before installing.',
+  'ZOMBIES SCRIPTING. Use game.zombies in a running Zombies playlist. Add doors, stations and spawn points with the same descriptors as in the map data. Use getPoints/setPoints/addPoints, grantPerk, packAPunch, getWave/setWavePaused/setPendingSpawns/startWave, and game.events.onZombieWaveStart/onZombieWaveEnd. See the TypeScript declarations for signatures.',
   'NATIVE ADD-ONS. Built-in add-on fields use the schema below; @id references another native weapon/map defined in the same pack. Box at is [x,z], size is [width,height,depth], and elevation is optional. Zombies requires a player spawn and a zombie spawn in room 0. Use mapPatches to edit built-in maps. Add-on shapes/ranges describe what the stock adapters accept. Raw engine work and fully custom content use the code you supply.',
   'ASSETS. Use {{file:path}} in HTML/CSS, SpartanMod.url(path) in JavaScript, and import from "@mod/path.js" for packaged ES modules. SpartanMod.readText(path) and readBytes(path) return packaged contents. The engine recognizes local HTML src/href/poster and CSS url() paths. GLTF/GLB can use SpartanMod.assets.loadGLTF(path,{Loader,configure}), with a Three.js-compatible GLTFLoader packaged by the author. Add any decoders the asset requires via configure(loader). The result supplies scene, cameras and animation clips for THREE.AnimationMixer or your own animation graphs. Package textures, shaders, sounds, videos and fonts as ordinary files and load them in your game code.',
   'ANIMATION. SpartanMod.animation.createClip({name,duration,tracks}) accepts tracks with path, type (number, vector, quaternion or boolean), times in seconds and flat values. Use remapClip(clip,{SourceBone:"TargetBone"}) for rigs with compatible rest orientations. Use player(root,clips).play(name,{speed,loop,fade}) to switch clips on a model, .tick(dt) from the game loop, .stop() and .onFinished(callback) for transitions. Use humanoidBoneMap(sourceRig,targetRig) to seed a map from common naming conventions. remapClip accepts {sourceRig,targetRig,translationScale} to adapt local rest transforms. Review the result for rigs with different hierarchies or limb axes. graph(root,clips,spec) accepts layered JSON states, bone masks, additive layers, one-dimensional blend trees, condition-driven crossfades and timed notifies. Supply parameters, layer IDs and initial states; call graph.set, graph.trigger and graph.tick from your loop and subscribe to onNotify for effects.',
@@ -3137,6 +3240,7 @@ function installMapPatches(pack){
   if(patch.ground)map.gr=modColor(patch.ground);
   if(patch.wall)map.bc=modColor(patch.wall);
   if(patch.surface)map.gt=patch.surface;
+  modMapGameplay(map,patch);
   if(patch.replaceProps){map.deco=null;map.facade=false}
   else if(deco&&patch.removeProps?.length)map.deco=function(){return deco.call(this).filter(allowedProps)};
   if(patch.replaceBoxes||patch.replaceProps||boxes.length||props.length||patch.removeBoxes?.length||patch.removeProps?.length){

@@ -1,8 +1,9 @@
+const NUKE_KILLS=30;
 /* ######## sk_data.js ######## */
 /* ===================== sk_data.js ===================== */
 /* ---------- killstreaks: the table (name, category, kills needed, unlock level, description) and a 3D model for every one of them.
    The models are used in the world (placed devices, aircraft, drones, crates) and rendered into the icons of the Killstreaks screen. ---------- */
-var SKC=['Radar & Reconnaissance','Disruption & Electronic Warfare','Supply & Team Support','Traps & Remote Explosives','Sentry Turrets & Ground Robotics','Guided Missiles & Guided Bombs','Directed Bombardments & Air Strikes','Choppers & Heavy Gunships','Armored Suits & Reinforcements','Heavy Infantry Weapons','Orbital Space Weapons','Game-Ending Nuke'];
+var SKC=['Radar & Reconnaissance','Disruption & Electronic Warfare','Supply & Team Support','Traps & Remote Explosives','Sentry Turrets & Ground Robotics','Guided Missiles & Guided Bombs','Directed Bombardments & Air Strikes','Choppers & Heavy Gunships','Armored Suits & Reinforcements','Heavy Infantry Weapons','Orbital Space Weapons'];
 /* id, name, category index, kills, unlock level, description */
 var STK_=[
  ['uav','UAV',0,3,1,'Pings enemy locations for 30 seconds. On open maps, enemies can shoot the aircraft down.'],
@@ -48,8 +49,7 @@ var STK_=[
  ['boom','Boom Machine',9,8,33,'A semi-automatic handheld grenade launcher.'],
  ['flame','Flamethrower',9,8,35,'A portable incendiary weapon that incinerates close-quarters targets.'],
  ['satellite','Super Satellite',10,14,44,'Space station: kinetic rod strikes, smoke canisters and a tactical supply drop.'],
- ['annihil','Annihilation',10,15,48,'An orbital high-energy particle beam that burns everything it sweeps over.'],
- ['nuke','Nuke',11,12,1,'Launches automatically at 12 consecutive kills. The blast ends the match with a victory for the launching team or player.']];
+ ['annihil','Annihilation',10,15,48,'An orbital high-energy particle beam that burns everything it sweeps over.']];
 var STK={},STKL=[];for(const[id,n,c,k,lv,d]of STK_){STK[id]={id,n,c,k,lv,d};STKL.push(STK[id]);if(typeof UNL!='undefined')UNL['sk:'+id]=lv}
 var SK_DEF=['uav','care','precision'];
 
@@ -894,7 +894,7 @@ function skDog(id,n,life,hp,sc){const p=skSpot(3);const a=Math.random()*6.28;ret
 function skHeli(o){const base={air:1,elec:1,cd:0,ang:Math.random()*6.28,iv:.35,dmg:14,rng:46,hp:400,life:50,y:14,orbit:20,spd:.35,follow:0};o=Object.assign(base,o);o.hp=Math.round(o.hp*2.4);o.mhp=o.hp;o.x=o.x==null?P.x+20:o.x;o.z=o.z==null?P.z:o.z;o.m=skM(o.model,o.sc||1);o.tick=(o,dt)=>{o.ang+=dt*o.spd;const cx=o.follow?P.x:0,cz=o.follow?P.z:0,R=o.follow?o.orbit:Math.min(o.orbit,H*.55);const tx=cx+Math.cos(o.ang)*R,tz=cz+Math.sin(o.ang)*R;o.x+=(tx-o.x)*Math.min(1,dt*1.2);o.z+=(tz-o.z)*Math.min(1,dt*1.2);o.y=o.hy||o.y;const t=skNearLos(o,o.rng);
   o.m.rotation.y=t?Math.atan2(t.x-o.x,t.z-o.z):Math.atan2(-Math.sin(o.ang),Math.cos(o.ang));skSpinChopper(o.m,dt);o.cd-=dt;if(o.cd<=0){const ea=SK.ea.find(e=>Math.hypot(e.x-o.x,e.z-o.z)<60);if(ea){o.cd=o.iv;skLine(V(o.x,o.y-.5,o.z),V(ea.x,ea.y,ea.z),0xffd070,.08);ea.hp-=o.dmg*1.2;if(ea.hp<=0)skEaDie(ea)}else if(t){o.cd=o.iv;skLine(V(o.x,o.y-.5,o.z),V(t.x,1.2,t.z),0xffd070,.08);if(Math.random()<.85)skHurt(t,o.dmg,o.n)}}};return skAdd(o)}
 /* ---------- care packages and supply crates ---------- */
-function skReward(){if(Math.random()<.65){const pool=STKL.filter(s=>!['nuke','care','airdrop','satellite','annihil','dc260','cube','goliath','emp'].includes(s.id)&&s.k<=12);const s=rndP(pool);q.push(s.id);msg('Care Package: '+s.n+' (press '+(2+q.length)+')',2.5)}else skGiveHeavy(rndP(['MNG','GL','FT']))}
+function skReward(){if(Math.random()<.65){const pool=STKL.filter(s=>!['care','airdrop','satellite','annihil','dc260','cube','goliath','emp'].includes(s.id)&&s.k<=12);const s=rndP(pool);q.push(s.id);msg('Care Package: '+s.n+' (press '+(2+q.length)+')',2.5)}else skGiveHeavy(rndP(['MNG','GL','FT']))}
 function skAmmo(){for(const w of wp){if(w.heavy)continue;w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs)}gc=Math.max(gc,3);ST.tN=Math.max(ST.tN,2);beep(600,.15,'triangle',.07)}
 function skCrate(x,z,type,fall){const m=skM(type=='vests'?'vests':type=='ammo'?'ammo':'care',type=='care'?.9:1);const chute=m.userData.chute;if(chute)chute.visible=!!fall;const o={id:'crate',n:'crate',type,m,x,z,y:fall?48:skGnd(x,z),life:100,landed:!fall,sm:0,tick(o,dt){if(!o.landed){o.y-=7*dt;const g=skGnd(o.x,o.z);if(o.y<=g){o.y=g;o.landed=true;if(chute)chute.visible=false;burst(V(o.x,g+.6,o.z),16,0xcccccc,4,.8,.5);noise(.3,200,.15)}return}
    o.sm-=dt;if(o.sm<=0){o.sm=.5;burst(V(o.x,o.y+1.2,o.z),2,type=='care'?0xffd040:0x80e0a0,2,1.4,.5)}
@@ -963,7 +963,6 @@ var SKB={
  fear(){skGiveHeavy('MNG')},boom(){skGiveHeavy('GL')},flame(){skGiveHeavy('FT')},
  satellite(){const pts=foes().sort(()=>Math.random()-.5).slice(0,5).map(b=>[b.x,b.z]);while(pts.length<4)pts.push([(Math.random()-.5)*H,(Math.random()-.5)*H]);msg('Super Satellite: kinetic strike',2.5);pts.forEach(([x,z],i)=>{const rod=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,70,8),new THREE.MeshBasicMaterial({color:0xffe0a0}));rod.position.set(x,200,z);S.add(rod);let done=0;const t0_=SK.t+1+i*.6;skAdd({id:'rod',n:'Kinetic rod',m:rod,x,y:200,z,life:9,tick(o,dt){if(SK.t<t0_){o.y=200;return}o.y-=170*dt;if(o.y<=35&&!done){done=1;skBlast(V(x,.3,z),6,230,'Super Satellite');skRemove(o,false)}}})});for(let i=0;i<3;i++){const a=i*2.09;const sx=P.x+Math.cos(a)*6,sz=P.z+Math.sin(a)*6;skAdd({id:'smoke',n:'Smoke',m:new THREE.Group(),x:sx,y:0,z:sz,life:12,tick(o,dt){burst(V(o.x,1.5,o.z),3,0xcccccc,2,2,1.4)}})}const p=skAimPoint(30);skCrate(p.x,p.z,'care',true)},
  annihil(){const c=skAimPoint(80),f=V(-Math.sin(yaw),0,-Math.cos(yaw)),beam=new THREE.Group();const core=new THREE.Mesh(new THREE.CylinderGeometry(.8,1.6,160,16,1,true),new THREE.MeshBasicMaterial({color:0x8af0ff,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide})),halo=new THREE.Mesh(new THREE.CylinderGeometry(2.4,3.6,160,16,1,true),new THREE.MeshBasicMaterial({color:0x3aa0ff,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide}));core.position.y=80;halo.position.y=80;beam.add(core,halo);msg('Annihilation: orbital beam',2.5);noise(1.6,120,.3);skAdd({id:'beam',n:'Annihilation',m:beam,x:c.x,y:0,z:c.z,life:8,cd:0,tick(o,dt){o.x=cl(o.x+f.x*5*dt,-H+2,H-2);o.z=cl(o.z+f.z*5*dt,-H+2,H-2);o.y=skGnd(o.x,o.z);beam.rotation.y+=dt*3;if(Math.random()<.5)burst(V(o.x,.6,o.z),2,0x8af0ff,5,.5,.4);o.cd-=dt;if(o.cd<=0){o.cd=.2;for(const b of foes())if(Math.hypot(b.x-o.x,b.z-o.z)<5.2)skHurt(b,28,'Annihilation')}}})},
- nuke(){skNukeStart()},
 };
 function skStartSuit(k,t,mhp,sp,wk){if(SK.suit)skEndSuit('');SK.suit={k,t,sp,mhp:P.mhp,msh:P.msh,wk};P.mhp=mhp;P.hp=mhp;P.msh=0;P.sh=0;skGiveHeavy(wk)}
 {const _f=actField;actField=function(){if(SK.suit&&SK.suit.k=='goliath'){boom(V(P.x,.6,P.z),{R:9.5,d:310,own:1,c:0xff8a30});skEndSuit('Self-destruct');return}_f.apply(this,arguments)}}
@@ -974,14 +973,12 @@ function skStartSuit(k,t,mhp,sp,wk){if(SK.suit)skEndSuit('');SK.suit={k,t,sp,mhp
    and the SCORESTREAKS screen: a grid of every streak with its model, description and cost, three SELECTED slots at the bottom. Opened from the Killstreaks tile in the loadout screen. ---------- */
 var skSel=()=>{if(!Array.isArray(L.ks)||L.ks.length!=3)L.ks=SK_DEF.slice();return L.ks};
 var skOK=id=>!!STK[id]&&(typeof unlocked=='function'?unlocked('sk:'+id):true);
-{const _san=sanitize;sanitize=function(){_san.apply(this,arguments);const k=skSel();for(let i=0;i<3;i++)if(!skOK(k[i])||k[i]=='nuke')k[i]=SK_DEF[i]}}
+{const _san=sanitize;sanitize=function(){_san.apply(this,arguments);const k=skSel();for(let i=0;i<3;i++)if(!skOK(k[i]))k[i]=SK_DEF[i]}}
 function skAward(){if(mode=='Zombies')return;for(const id of skSel()){const s=STK[id];if(!s||SK.got[id]||q.includes(id))continue;if(ks>=Math.max(1,s.k-hl())){SK.got[id]=1;q.push(id);msg(s.n+' ready: press '+(2+q.length),2.5);if(typeof popup=='function')popup(s.n.toUpperCase(),'KILLSTREAK READY')}}
  if(ks>=NUKE_KILLS&&!P.dead&&(!netOn||isHost))skNukeStart()}
 function useStreak(i){if(breachCombatLocked())return;i=i||0;if(mode=='Zombies')return zUse();if(P.dead||SK.rc||SK.tablet||q.length<=i)return;const id=q[i],f=SKB[id];if(id==='precision'){f();return}if(!f){q.splice(i,1);return}q.splice(i,1);beep(500,.2,'sine',.1);f()};
 function ksHud(){const sel=skSel(),row=(id)=>{const s=STK[id],t=Math.max(1,s.k-hl()),qi=q.indexOf(id),rdy=qi>=0,used=!rdy&&SK.got[id];return `<div class="kt ${rdy?'rdy':used?'used':''}"><b>${s.n}</b><i>${rdy?'['+(qi+3)+'] READY':used?'USED':Math.min(ks,t)+' / '+t}</i></div>`},
- nuke=netOn&&!isHost?nukeRuns.get(myId)||0:ks,
- h=sel.map(row).join('')+q.filter(id=>!sel.includes(id)).map(row).join('')+
- (skNukeEligible()?`<div class="kt nuke-progress"><b>Nuke</b><i>${Math.min(nuke,NUKE_KILLS)} / ${NUKE_KILLS} consecutive</i></div>`:'');if(h!=ksC){ksC=h;$('#kst').innerHTML=`<small>KILLSTREAKS · ${ks}</small>`+h}};
+ h=sel.map(row).join('')+q.filter(id=>!sel.includes(id)).map(row).join('');if(h!=ksC){ksC=h;$('#kst').innerHTML=`<small>KILLSTREAKS · ${ks}</small>`+h}};
 /* ---------- images ---------- */
 var skImg=id=>{const u=objImg('sk_'+id,()=>skModel(id));return u||''};
 var skTag=id=>{const u=skImg(id);return u?`<img src="${u}" alt="">`:''};
@@ -989,15 +986,15 @@ var skTag=id=>{const u=skImg(id);return u?`<img src="${u}" alt="">`:''};
 var SKU={sel:'uav',slot:0,cat:-1};
 function skOpen(){SKU.sel=skSel()[SKU.slot]||'uav';showMenuPanel('ks');skRender();$('#p-ks button')?.focus({preventScroll:true})}
 function skBack(){const b=document.querySelector('#nav button[data-p="load"]');if(b)b.click()}
-function skRender(){const e=$('#p-ks');if(!e)return;const sel=skSel(),cur=STK[SKU.sel]||STK.uav,lock=!skOK(cur.id),hid=cur.id=='nuke'&&lock;
- const tiles=STKL.filter(s=>s.id!='nuke'&&(SKU.cat<0||s.c==SKU.cat)).map(s=>{const lk=!skOK(s.id),hd=s.id=='nuke'&&lk,on=sel.includes(s.id);return `<button class="sk ${SKU.sel==s.id?'sel':''} ${lk?'lk':''} ${on?'eq':''}" data-sk="${s.id}"><span class="skc">${hd?'':s.k}</span>${lk?`<u>🔒</u>`:''}<span class="ski">${hd?'':skTag(s.id)}</span><b>${hd?'???':s.n}</b>${lk&&!hd?`<small>Level ${s.lv}</small>`:''}</button>`}).join('');
+function skRender(){const e=$('#p-ks');if(!e)return;const sel=skSel(),cur=STK[SKU.sel]||STK.uav,lock=!skOK(cur.id);
+ const tiles=STKL.filter(s=>SKU.cat<0||s.c==SKU.cat).map(s=>{const lk=!skOK(s.id),on=sel.includes(s.id);return `<button class="sk ${SKU.sel==s.id?'sel':''} ${lk?'lk':''} ${on?'eq':''}" data-sk="${s.id}"><span class="skc">${s.k}</span>${lk?`<u>🔒</u>`:''}<span class="ski">${skTag(s.id)}</span><b>${s.n}</b>${lk?`<small>Level ${s.lv}</small>`:''}</button>`}).join('');
  const slots=sel.map((id,i)=>{const s=STK[id];return `${i?'<i class="ar">▸</i>':''}<button class="ss ${SKU.slot==i?'on':''}" data-ss="${i}"><span class="ski">${skTag(id)}</span><b>${s.k}</b><small>${s.n}</small></button>`}).join('');
  e.innerHTML=`<div class="skp"><div class="sk-top"><button class="cu-back" data-skact="back">‹</button><h2>SCORESTREAKS</h2><div class="sk-cats"><button data-skcat="-1" class="${SKU.cat<0?'on':''}">ALL</button>${SKC.map((n,i)=>`<button data-skcat="${i}" class="${SKU.cat==i?'on':''}" title="${n}">${i+1}</button>`).join('')}</div></div>
-  <div class="sk-main"><div class="sk-grid">${tiles}</div><aside class="sk-info"><h3>${hid?'???':cur.n}</h3><p class="sk-d">${hid?'A hidden streak. Reach the level to reveal it.':cur.d}</p><p class="sk-m">${SKC[cur.c]} · ${cur.k} kills${lock?` · unlocks at level ${cur.lv}`:''}</p><div class="sk-big">${hid?'':skTag(cur.id)}</div>
+  <div class="sk-main"><div class="sk-grid">${tiles}</div><aside class="sk-info"><h3>${cur.n}</h3><p class="sk-d">${cur.d}</p><p class="sk-m">${SKC[cur.c]} · ${cur.k} kills${lock?` · unlocks at level ${cur.lv}`:''}</p><div class="sk-big">${skTag(cur.id)}</div>
    <button class="big sk-eq" data-skact="equip" ${lock&&!(prof.tok>0)?'disabled':''}>${lock?(prof.tok>0?'Spend 1 unlock token':'Locked'):sel.includes(cur.id)?'Selected in slot '+(sel.indexOf(cur.id)+1):'Equip to slot '+(SKU.slot+1)}</button></aside></div>
-  <div class="sk-sel"><h4>SELECTED</h4><div class="sk-slots">${slots}</div><p class="sk-h">Pick a slot, then a streak. Press 3, 4, or 5 to activate an earned streak. A Nuke launches automatically after ${NUKE_KILLS} consecutive kills and ends the match.</p></div></div>`}
+  <div class="sk-sel"><h4>SELECTED</h4><div class="sk-slots">${slots}</div><p class="sk-h">Pick a slot, then a streak. Press 3, 4, or 5 to activate an earned streak.</p></div></div>`}
 document.addEventListener('click',e=>{const t=e.target;const op=t.closest('.ls[data-slot="ks"]');if(op){e.stopImmediatePropagation();skOpen();return}if(!t.closest('#p-ks'))return;
- const a=t.closest('[data-skact]');if(a){if(a.dataset.skact=='back')skBack();else if(a.dataset.skact=='equip'){const id=SKU.sel;if(!skOK(id)&&id!='nuke'&&STK[id]){if(typeof tokenSpend=='function')tokenSpend('sk:'+id);skRender();return}if(!skOK(id)||id=='nuke')return;const sel=skSel(),j=sel.indexOf(id);if(j>=0&&j!=SKU.slot){const tmp=sel[SKU.slot];sel[SKU.slot]=id;sel[j]=tmp}else sel[SKU.slot]=id;try{ui()}catch(er){}skRender()}return}
+ const a=t.closest('[data-skact]');if(a){if(a.dataset.skact=='back')skBack();else if(a.dataset.skact=='equip'){const id=SKU.sel;if(!skOK(id)&&STK[id]){if(typeof tokenSpend=='function')tokenSpend('sk:'+id);skRender();return}if(!skOK(id))return;const sel=skSel(),j=sel.indexOf(id);if(j>=0&&j!=SKU.slot){const tmp=sel[SKU.slot];sel[SKU.slot]=id;sel[j]=tmp}else sel[SKU.slot]=id;try{ui()}catch(er){}skRender()}return}
  const c=t.closest('[data-skcat]');if(c){SKU.cat=+c.dataset.skcat;skRender();return}const s=t.closest('[data-sk]');if(s){SKU.sel=s.dataset.sk;skRender();return}const sl=t.closest('[data-ss]');if(sl){SKU.slot=+sl.dataset.ss;SKU.sel=skSel()[SKU.slot];skRender()}},true);
 
 try{ldRender()}catch(e){}
@@ -1065,15 +1062,18 @@ function skNetFx(d){if(d.id==myId||!run)return;const p=V(d.x,d.y,d.z);
 /* explosions: shown to everyone, and rockets / RayGun shots hurt other players' streaks in the blast */
 {const _sb=skBlast;skBlast=function(p,R,d,name,quiet){_sb.apply(this,arguments);if(netOn)netSend({t:'skx',x:+p.x.toFixed(1),y:+p.y.toFixed(1),z:+p.z.toFixed(1),fx:name==='Precision Airstrike'?'precision':undefined})}}
 {const _st=skTick;skTick=function(dt){try{_st.apply(this,arguments)}catch(e){}if(!interactHeld())SK.fp=0;try{skGhostTick(dt);skNetSend(dt);if(run&&!over&&!P.dead)skAward()}catch(e){}}}
-{const _sr=skReset;skReset=function(){skNukeClear();nukeRuns.clear();_sr.apply(this,arguments);skGhostClear();SK.fp=0;NUKE_BY=0}}
+{const _sr=skReset;skReset=function(keepNuke=false){if(!keepNuke){skNukeClear();NUKE_BY=0}nukeRuns.clear();_sr.call(this);skGhostClear();SK.fp=0}}
 /* The host tallies consecutive confirmed kills and announces one finale per round. */
-const NUKE_KILLS=12,nukeDropAt=2.8,nukeImpactAt=5.3,nukeFinishAt=8.2;
+const nukeCompactAt=1.55,nukeImpactAt=6.1,nukeFinishAt=9.35;
 const nukeRuns=new Map();
 const nukeDisplay=document.createElement('div');
 nukeDisplay.id='nuke-warning';nukeDisplay.hidden=true;
-nukeDisplay.innerHTML='<div class="nuke-flash"></div><div class="nuke-announcement"><small>☢ &nbsp; EMERGENCY BROADCAST</small><strong role="alert"></strong><div class="nuke-readout"><span>IMPACT IN</span><b></b></div><div class="nuke-countdown"></div></div>';
+nukeDisplay.innerHTML='<div class="nuke-flash"></div><div class="nuke-announcement"><small>☢ &nbsp; EMERGENCY BROADCAST</small><strong role="alert"></strong><div class="nuke-readout"><span>IMPACT IN</span><b></b></div><div class="nuke-countdown"></div></div><div class="nuke-watch" hidden aria-hidden="true"><span>WARHEAD CAMERA</span></div><div class="nuke-track" hidden aria-hidden="true">WARHEAD</div>';
 document.body.append(nukeDisplay);
 const nukeName=nukeDisplay.querySelector('strong'),nukeClock=nukeDisplay.querySelector('.nuke-readout b');
+const nukeTrack=nukeDisplay.querySelector('.nuke-track'),nukeTrackPoint=V();
+const nukeWatch=nukeDisplay.querySelector('.nuke-watch');
+const nukeWatchViewport=new THREE.Vector4(),nukeWatchScissor=new THREE.Vector4();
 let nukeFinale=null;
 function skNukeEligible(){
  return multiplayerMovement()&&!GG.on&&!OI.on&&mode!=='Survival'&&!sdGameRuntime?.drivingOnly();
@@ -1081,8 +1081,6 @@ function skNukeEligible(){
 function skNukeCredit(id){
  if(!run||over||!isHost||!skNukeEligible()||nukeFinale||id===myId||!hasOwn(names,id))return;
  const count=(nukeRuns.get(id)||0)+1;nukeRuns.set(id,count);
- const link=conns.find(c=>c.peer===id&&c.vf&&c.open&&!c.blocked);
- if(link)sendMatchPacket(link,{t:'nuke-progress',count});
  if(count===NUKE_KILLS)skNukeStart(id);
 }
 function skNukeStart(by=myId||'me'){
@@ -1097,28 +1095,89 @@ function skNukeSeq(call){
  if(!run||over||nukeFinale||!skNukeEligible())return;
  const aim=V(0,gnd({x:0,y:100,z:0})+.25,0),camera=new THREE.PerspectiveCamera(50,C.aspect,.06,C.far);
  nukeFinale={...call,started:performance.now(),phase:'warning',aim,camera,objects:new THREE.Group(),
-  nextSiren:0,marks:[],local:V(P.x,P.y,P.z),dissolve:{value:0}};
+  nextSiren:0,marks:[],dissolve:{value:0}};
  S.add(nukeFinale.objects);
  NUKE_BY=call.by;
  nukeDisplay.className='warning';nukeDisplay.hidden=false;
  nukeDisplay.style.setProperty('--nuke-time','1');
+ nukeDisplay.style.setProperty('--nuke-flash','0');
  nukeName.textContent=call.name+' HAS LAUNCHED A NUKE';
  nukeClock.textContent=nukeImpactAt.toFixed(1);
- skTabletClose();paused=0;$('#pause').style.display='none';clearTouchContacts();
- trig=fresh=key.Fire=key.FireTap=0;
+ skNukeDrop(nukeFinale);
 }
 function skNukeMesh(root,geometry,material){
  const mesh=new THREE.Mesh(geometry,material);root.add(mesh);return mesh;
 }
 function skNukeDrop(f){
- f.phase='drop';nukeDisplay.className='drop';
+ f.phase='drop';
  const housing=skModel('nuke');housing.rotation.x=Math.PI/2;
  f.bomb=new THREE.Group();f.bomb.add(housing);f.bomb.scale.setScalar(1.5);f.objects.add(f.bomb);
- const trail=new THREE.MeshBasicMaterial({color:0xffaa52,transparent:true,opacity:.52,depthWrite:false,blending:THREE.AdditiveBlending});
- f.trail=skNukeMesh(f.bomb,new THREE.ConeGeometry(.65,19,12),trail);
- f.trail.position.y=11.6;
- f.glare=new THREE.PointLight(0xff601c,2.4,38,1.3);f.bomb.add(f.glare);
- flNoise(2.5,2300,150,.13,'bandpass',1.4,0);
+ const trail=new THREE.MeshBasicMaterial({color:0xffb564,transparent:true,opacity:.78,depthWrite:false,blending:THREE.AdditiveBlending});
+ f.trail=skNukeMesh(f.bomb,new THREE.ConeGeometry(.65,16,14),trail);
+ f.trail.position.y=10;
+ f.bomb.add(new THREE.PointLight(0xff601c,2.4,38,1.3));
+ const smoke=new THREE.SphereGeometry(1,9,6);
+ const haze=new THREE.MeshBasicMaterial({color:0x5b5957,transparent:true,opacity:.14,depthWrite:false});
+ f.wake=[];
+ for(let i=0;i<22;i++)f.wake.push(skNukeMesh(f.objects,smoke,haze));
+ flNoise(nukeImpactAt,480,3400,.17,'bandpass',1.4,0);
+}
+function skNukeFlightPoint(aim,p,out){
+ const height=105*(1-p*p);
+ return out.set(aim.x-22*(1-p),aim.y+height+4,aim.z-12*(1-p));
+}
+function skNukeTrackWarhead(camera){
+ const f=nukeFinale;
+ if(f?.phase!=='drop'||camera!==C||R.xr.isPresenting){nukeTrack.hidden=true;return}
+ camera.updateMatrixWorld();
+ nukeTrackPoint.copy(f.bomb.position).applyMatrix4(camera.matrixWorldInverse);
+ if(nukeTrackPoint.z>=0){nukeTrack.hidden=true;return}
+ nukeTrackPoint.applyMatrix4(camera.projectionMatrix);
+ const x=cl(nukeTrackPoint.x,-.88,.88),y=cl(nukeTrackPoint.y,-.72,.69);
+ nukeTrack.style.left=(50+x*50)+'%';
+ nukeTrack.style.top=(50-y*50)+'%';
+ nukeTrack.classList.toggle('offscreen',x!==nukeTrackPoint.x||y!==nukeTrackPoint.y);
+ nukeTrack.hidden=false;
+}
+function skNukeRenderWatch(){
+ const f=nukeFinale;
+ if(f?.phase!=='drop'||R.xr.isPresenting){nukeWatch.hidden=true;return}
+ nukeWatch.hidden=false;
+ const box=nukeWatch.getBoundingClientRect(),camera=f.camera,aspect=box.width/box.height;
+ if(!box.width||!box.height)return;
+ if(camera.aspect!==aspect){camera.aspect=aspect;camera.updateProjectionMatrix()}
+ if(!f.watch){
+  const target=new THREE.WebGLRenderTarget(320,180,{stencilBuffer:false});
+  const scene=new THREE.Scene();
+  const quad=skNukeMesh(scene,new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({
+   map:target.texture,depthTest:false,depthWrite:false,toneMapped:false
+  }));
+  quad.frustumCulled=false;
+  f.watch={target,scene,quad,camera:new THREE.Camera(),updated:-Infinity};
+ }
+ const watch=f.watch,now=performance.now();
+ R.getViewport(nukeWatchViewport);R.getScissor(nukeWatchScissor);
+ const clip=R.getScissorTest(),visible=C.visible,shadows=R.shadowMap.autoUpdate;
+ const target=R.getRenderTarget(),clear=R.autoClear;
+ try{
+  // Cap the secondary camera at 20 updates per second.
+  if(now-watch.updated>=50){
+   C.visible=false;R.shadowMap.autoUpdate=false;R.autoClear=true;
+   R.setRenderTarget(watch.target);
+   R.render(S,camera);
+   R.setRenderTarget(target);
+   watch.updated=now;
+  }
+  const bottom=innerHeight-box.bottom;
+  R.setViewport(box.left,bottom,box.width,box.height);
+  R.setScissor(box.left,bottom,box.width,box.height);R.setScissorTest(true);
+  R.autoClear=false;
+  R.render(watch.scene,watch.camera);
+ }finally{
+  C.visible=visible;R.shadowMap.autoUpdate=shadows;R.autoClear=clear;
+  if(R.getRenderTarget()!==target)R.setRenderTarget(target);
+  R.setViewport(nukeWatchViewport);R.setScissor(nukeWatchScissor);R.setScissorTest(clip);
+ }
 }
 function skNukeBurn(f,actor){
  const materials=new Map();
@@ -1149,12 +1208,18 @@ function skNukeBurn(f,actor){
 }
 function skNukeImpact(f){
  f.phase='impact';nukeDisplay.className='impact';f.bomb.visible=false;
+ if(!netOn||f.by===myId)darkOpsEarnCard();
+ nukeWatch.hidden=nukeTrack.hidden=true;skTabletClose();clearTouchContacts();trig=fresh=key.Fire=key.FireTap=0;
+ f.local=V(P.x,P.y,P.z);f.lookYaw=yaw;
+ for(const puff of f.wake)puff.visible=false;
  const make=(color,opacity=1)=>new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,blending:THREE.AdditiveBlending});
  f.core=skNukeMesh(f.objects,new THREE.SphereGeometry(1,28,16),make(0xff8026,.77));
  f.core.position.copy(f.aim);
  f.wave=skNukeMesh(f.objects,new THREE.TorusGeometry(1,.032,7,96),make(0xffce88,.85));
  f.wave.rotation.x=-Math.PI/2;f.wave.position.copy(f.aim);
  f.wave.position.y+=.25;
+ f.pressure=skNukeMesh(f.objects,new THREE.TorusGeometry(1,.014,6,96),make(0xff834d,.56));
+ f.pressure.rotation.x=-Math.PI/2;f.pressure.position.copy(f.aim).y+=1.4;
  f.column=skNukeMesh(f.objects,new THREE.CylinderGeometry(.6,1,1,20,1,true),make(0xff7b29,.52));
  const puffGeometry=new THREE.IcosahedronGeometry(1,2),random=MK.rnd(7718);
  f.cloud=[];
@@ -1167,8 +1232,9 @@ function skNukeImpact(f){
   f.cloud.push({puff,angle,lift:random()*8,radius:4+random()*5});
  }
  f.light=new THREE.PointLight(0xff9e4f,9,Math.max(125,H*2),1.3);f.objects.add(f.light);f.light.position.copy(f.aim).y+=8;
- const localBody=new THREE.Group();mkHuman(localBody,{operator:passOperator()});
- f.localBody=localBody;localBody.position.copy(f.local);localBody.rotation.y=yaw+Math.PI;S.add(localBody);
+ const localBody=deathActor?.m||new THREE.Group();
+ if(!deathActor){mkHuman(localBody,{operator:passOperator()});localBody.rotation.y=yaw+Math.PI}
+ f.localBody=localBody;localBody.position.copy(f.local);
  f.burnt=new Set();skNukeBurn(f,localBody);
  const actors=[f.local];
  for(const b of bots){
@@ -1176,7 +1242,7 @@ function skNukeImpact(f){
   skNukeBurn(f,b.m);actors.push(V(b.x,b.y,b.z));b.hp=b.sh=0;b.al=0;b.dc=(b.dc||0)+1;
  }
  if(!P.dead)deaths++;
- endDeath();P.hp=P.sh=0;P.dead=1;gun.visible=false;ks=0;q.length=0;
+ endDeath();S.add(localBody);P.hp=P.sh=0;P.dead=1;gun.visible=false;ks=0;q.length=0;
  const embers=[];
  for(const point of actors)for(let i=0;i<100;i++){
   const a=random()*Math.PI*2,y=random()*1.75,r=.12+.28*Math.sin(y*1.6);
@@ -1189,37 +1255,48 @@ function skNukeImpact(f){
  flNoise(2.55,1800,66,.48,'lowpass',.8,0);flTone(92,24,2.6,.35,0,'sine');
  flNoise(1.2,6500,1100,.12,'bandpass',.7,.15);
 }
-function skNukeCamera(){
- const f=nukeFinale;
- return f&&f.phase!=='warning'&&f.camera;
-}
+function skNukeDetonated(){return nukeFinale?.phase==='impact'}
+function skNukeCamera(){return skNukeDetonated()?nukeFinale.camera:null}
 function skNukeTick(){
  const f=nukeFinale,t=(performance.now()-f.started)/1000;
  if(t<nukeImpactAt){
   const seconds=Math.max(0,nukeImpactAt-t);
-  nukeClock.textContent=seconds.toFixed(1);
+  const display=seconds.toFixed(1);
+  if(nukeClock.textContent!==display)nukeClock.textContent=display;
   nukeDisplay.style.setProperty('--nuke-time',seconds/nukeImpactAt);
   if(t>=f.nextSiren){
-   f.nextSiren=t+(t<nukeDropAt?1.19:.72);
-   flTone(320,790,.48,.18,0,'triangle');
-   flTone(760,320,.50,.16,.42,'sawtooth',1500);
+   f.nextSiren=t+(seconds>2?1.16:.64);
+   flTone(290,710,.43,.22,0,'triangle');
+   flTone(690,307,.46,.18,.38,'sawtooth',1350);
   }
  }
  const camera=f.camera;
- if(camera.aspect!==C.aspect){camera.aspect=C.aspect;camera.updateProjectionMatrix()}
- if(t>=nukeDropAt&&f.phase==='warning')skNukeDrop(f);
  if(t>=nukeImpactAt&&f.phase==='drop')skNukeImpact(f);
  if(f.phase==='drop'){
-  const p=cl((t-nukeDropAt)/(nukeImpactAt-nukeDropAt),0,1),height=96*(1-p*p);
-  f.bomb.position.set(-12*(1-p),f.aim.y+height+3,-6*(1-p));
-  f.bomb.rotation.set(-.13,p*5,-.10);
-  camera.position.copy(f.bomb.position).add(V(8.5-2*p,4.8+p*2,12-2*p));
-  camera.lookAt(f.bomb.position.x,f.bomb.position.y-2.7,f.bomb.position.z);
+  if(t>=nukeCompactAt&&nukeDisplay.className!=='drop')nukeDisplay.className='drop';
+  const p=cl(t/nukeImpactAt,0,1);
+  skNukeFlightPoint(f.aim,p,f.bomb.position);
+  f.bomb.rotation.set(-.08,p*5,.11);
+  camera.position.copy(f.bomb.position).add(V(8.1-p*2,4.9+p*.6,14-p*3.5));
+  camera.lookAt(f.bomb.position.x,f.bomb.position.y-.7,f.bomb.position.z);
+  f.trail.scale.x=f.trail.scale.z=.84+.20*Math.sin(t*28);
+  for(let i=0;i<f.wake.length;i++){
+   const puff=f.wake[i],lag=(i+1)*.011;
+   puff.visible=p>lag;
+   skNukeFlightPoint(f.aim,Math.max(0,p-lag),puff.position);
+   puff.position.x+=Math.sin(i*2.7+t)*lag*11;
+   puff.position.z+=Math.cos(i*1.6+t)*lag*14;
+   puff.position.y+=3;
+   puff.scale.setScalar(1.2+lag*14);
+  }
  }else if(f.phase==='impact'){
+  if(camera.aspect!==C.aspect){camera.aspect=C.aspect;camera.updateProjectionMatrix()}
   const a=t-nukeImpactAt,spread=Math.max(1,a*Math.max(68,H*.9));
   nukeDisplay.style.setProperty('--nuke-flash',Math.pow(Math.max(0,1-a/.72),2)*.92);
   f.core.scale.setScalar(1+24*(1-Math.exp(-a*3.3)));f.core.material.opacity=Math.max(0,.81-a*.39);
   f.wave.scale.setScalar(spread);f.wave.material.opacity=Math.max(0,.84-a*.31);
+  f.pressure.scale.setScalar(Math.max(1,spread*.72));
+  f.pressure.material.opacity=Math.max(0,.61-a*.28);
   f.column.scale.set(5+a*5,5+a*25,5+a*5);f.column.position.copy(f.aim).y+=f.column.scale.y*.45;
   f.column.material.opacity=Math.max(0,.50-a*.15);
   f.light.intensity=9*Math.exp(-a*1.65);
@@ -1240,7 +1317,7 @@ function skNukeTick(){
    camera.position.copy(f.aim).add(V(32+a*8,12+a*11,48+a*10));
    camera.lookAt(f.aim.x,f.aim.y+8,f.aim.z);
   }else{
-   const s=Math.sin(yaw),c=Math.cos(yaw),distance=3.9+(a-.83)*.7;
+   const s=Math.sin(f.lookYaw),c=Math.cos(f.lookYaw),distance=3.9+(a-.83)*.7;
    const focus=f.local.clone();focus.y+=1.12;
    const offset=V(-s*distance+c*1.1,.93,-c*distance-s*1.1),length=offset.length();
    offset.divideScalar(length);
@@ -1256,14 +1333,16 @@ function skNukeTick(){
 function skNukeClear(){
  const f=nukeFinale;
  if(!f)return;
- nukeFinale=null;nukeDisplay.hidden=true;
+ nukeFinale=null;nukeDisplay.hidden=nukeTrack.hidden=nukeWatch.hidden=true;
  for(const [obj,original,material] of f.marks){if(material)obj.material=original;else obj.visible=original}
  if(f.localBody)S.remove(f.localBody);
+ if(f.watch){f.watch.target.dispose();f.watch.quad.geometry.dispose();f.watch.quad.material.dispose()}
  for(const material of f.burnt||[])material.dispose();
- const effects=new Set();
- f.objects.traverse(o=>{if(o.material)effects.add(o.material)});
- S.remove(f.objects);gfxDispose(f.objects);
- for(const material of effects)material.dispose();
+ const materials=new Set(),geometry=new Set();
+ f.objects.traverse(o=>{if(o.material)materials.add(o.material);if(o.geometry&&o.geometry!==sg&&o.geometry!==bg)geometry.add(o.geometry)});
+ S.remove(f.objects);
+ for(const material of materials)material.dispose();
+ for(const mesh of geometry)mesh.dispose();
 }
 /* Temporary weapons from support and custom modes are lost on death. */
 function dropPower(){
@@ -1523,6 +1602,12 @@ var CHST=null;
 function chFresh(){return{v:1,day:dayKey(),week:weekKey(),d:{},w:{},done:{},c:{},tier:{},medals:{}}}
 function chLoad(){let o=null;try{const raw=JSON.parse(localStorage.getItem('sd-ch')||'null');if(raw&&raw.g===hs2(JSON.stringify({...raw,g:0})))o=raw}catch(e){}CHST=o||chFresh();chRoll()}
 function chSave(){CHST.g=0;CHST.g=hs2(JSON.stringify(CHST));try{localStorage.setItem('sd-ch',JSON.stringify(CHST))}catch(e){}}
+function darkOpsCardEarned(){return CHST?.darkOps?.[DARK_OPS_CARD]===true}
+function darkOpsEarnCard(){
+ if(window.SD_MOD_SESSION||darkOpsCardEarned())return;
+ CHST.darkOps={...CHST.darkOps,[DARK_OPS_CARD]:true};
+ chSave();MST.cc.push(['Critical Mass',0,IDR_CARDS[DARK_OPS_CARD].name]);
+}
 function chRoll(){const dk=dayKey(),wk=weekKey();let ch=0;if(CHST.day!=dk){CHST.day=dk;CHST.d={};for(const k of Object.keys(CHST.done))if(k[0]=='d')delete CHST.done[k];ch=1}if(CHST.week!=wk){CHST.week=wk;CHST.w={};for(const k of Object.keys(CHST.done))if(k[0]=='w')delete CHST.done[k];ch=1}if(ch)chSave()}
 var chActive=()=>({d:pickS(CHD,CHST.day,3),w:pickS(CHW,CHST.week,3)});
 function chEv(stat,n=1){if(window.SD_MOD_SESSION)return;if(!CHST)chLoad();chRoll();const A=chActive();let any=0;
@@ -1576,7 +1661,7 @@ function chRenderUI(){const e=$('#p-chal');if(!e)return;chRoll();const A=chActiv
   const rewards=cards.map((card,i)=>card?`<li><b>${IDR_CARDS[card].name}</b><span>Tier ${CH_TIERS[i]} · ${tier>i?'Unlocked':goals[i].toLocaleString()+' '+stat}</span></li>`:'').join('');
   return`<div class="chr ${done?'dn':''}"><div class="cht"><b>${name}</b><span>${done?'All tiers complete':'Tier '+CH_TIERS[cur]+' · '+goal.toLocaleString()+' '+stat}</span></div><div class="chb"><i style="width:${done?100:v/goal*100}%"></i></div><div class="chn">${done?'MAX':v.toLocaleString()+' / '+goal.toLocaleString()}${done?'':`<em>+${xp[cur]} XP</em>`}</div><ul class="idr-ch-rewards" aria-label="Calling card rewards">${rewards}</ul></div>`;
  };
- const labels=[['daily','Daily'],['weekly','Weekly'],['career','Career'],['medals','Medals']];
+ const labels=[['daily','Daily'],['weekly','Weekly'],['career','Career'],['medals','Medals'],['dark-ops','Dark Ops']];
  const rotated=challengeView==='daily'||challengeView==='weekly';
  let collection;
  if(rotated){
@@ -1586,6 +1671,17 @@ function chRenderUI(){const e=$('#p-chal');if(!e)return;chRoll();const A=chActiv
  }else if(challengeView==='career'){
   collection=`<div class="section-line"><h3>Calling card progression</h3><button class="text-button" data-panel="identity">Open Locker <span aria-hidden="true">↗</span></button></div>
    <div class="challenge-list career">${CHC.map(car).join('')}</div>`;
+ }else if(challengeView==='dark-ops'){
+  const card=IDR_CARDS[DARK_OPS_CARD];
+  collection=darkOpsCardEarned()?`<div class="dark-ops-grid"><article class="dark-ops-entry">
+   <div class="dark-ops-art">${idrCardArt(card)}</div>
+   <div class="dark-ops-caption"><h3>Critical Mass</h3><span>Complete</span></div>
+   <p>Detonate a nuke in Multiplayer.</p><p>${card.name} · Animated calling card</p>
+   <button type="button" class="text-button" data-panel="identity">Open Locker <span aria-hidden="true">↗</span></button>
+  </article></div>`:`<div class="dark-ops-grid"><article class="dark-ops-entry classified">
+   <div class="dark-ops-art" aria-hidden="true"><span class="dark-ops-lock"><i></i></span></div>
+   <div class="dark-ops-caption"><h3>Classified</h3></div>
+  </article></div>`;
  }else collection=`<div class="chm">${Object.keys(MEDALS).map(n=>{const c=CHST.medals[n]||0;return`<div class="md ${c?'on':''}" title="${MEDALS[n][1]}"><b>★</b><span>${n}</span><i>${c}</i></div>`}).join('')}</div>`;
  e.innerHTML=`<header class="panel-head"><h2>Challenges</h2></header><div class="segmented" aria-label="Challenge categories">${labels.map(([id,name])=>
   `<button data-challenge-view="${id}" aria-pressed="${challengeView===id}">${name}</button>`).join('')}</div>${collection}`;
@@ -1596,7 +1692,7 @@ function chRenderUI(){const e=$('#p-chal');if(!e)return;chRoll();const A=chActiv
 function aarInject(t){const f=$('#fbd'),c=$('#fcont');if(!f||!c)return;const rows=(typeof finInfo!='undefined'&&finInfo&&finInfo.rows)||[],me=rows.findIndex(r=>r.me),mvp=me==0&&rows.length>1,acc=shots?Math.round(hits/shots*100):0,kd=deaths?(kills/deaths).toFixed(2):kills.toFixed(2),mins=Math.max(0,t0-MST.t0),tm=Math.floor(mins/60)+':'+String(Math.floor(mins%60)).padStart(2,'0'),
  box=(l,v,s)=>`<div class="ab"><i>${l}</i><b>${v}</b>${s?`<em>${s}</em>`:''}</div>`,md=Object.keys(MST.medals);
  const h=`<div class="aar">${mvp?'<div class="mvp">★ MVP · top of the board</div>':''}<div class="aag">${box('K/D',kd,kills+' / '+deaths)}${box('Accuracy',acc+'%',hits+' of '+shots+' shots')}${box('Headshots',MST.hs,kills?Math.round(MST.hs/kills*100)+'% of kills':'')}${box('Damage',Math.round(MST.dmg))}${box('Best streak',MST.best)}${box('Time',tm)}${MST.season?box('Battle Pass','+'+MST.season.earned+' XP','+'+MST.season.reward+' Mehrbod Bux'):''}</div>
- ${md.length?`<h4>Medals earned</h4><div class="aam">${md.map(n=>`<span><b>★</b>${n}${MST.medals[n]>1?' x'+MST.medals[n]:''}</span>`).join('')}</div>`:''}${MST.cc.length?`<h4>Challenges completed</h4><div class="aac">${MST.cc.map(([title,xp,card])=>`<div><span>${title}${card?`<small class="idr-report-reward">Calling card unlocked · ${card}</small>`:''}</span><i>+${xp} XP</i></div>`).join('')}</div>`:''}</div>`;
+ ${md.length?`<h4>Medals earned</h4><div class="aam">${md.map(n=>`<span><b>★</b>${n}${MST.medals[n]>1?' x'+MST.medals[n]:''}</span>`).join('')}</div>`:''}${MST.cc.length?`<h4>Challenges completed</h4><div class="aac">${MST.cc.map(([title,xp,card])=>`<div><span>${title}${card?`<small class="idr-report-reward">Calling card unlocked · ${card}</small>`:''}</span>${xp?`<i>+${xp} XP</i>`:''}</div>`).join('')}</div>`:''}</div>`;
  f.classList.add('hasaar');c.insertAdjacentHTML('beforebegin',h)}
 /* ===================== threat.js ===================== */
 /* Show a warning arrow and play a beep for nearby live grenades. */
