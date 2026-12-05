@@ -49,7 +49,7 @@ var STK_=[
  ['flame','Flamethrower',9,8,35,'A portable incendiary weapon that incinerates close-quarters targets.'],
  ['satellite','Super Satellite',10,14,44,'Space station: kinetic rod strikes, smoke canisters and a tactical supply drop.'],
  ['annihil','Annihilation',10,15,48,'An orbital high-energy particle beam that burns everything it sweeps over.'],
- ['nuke','Nuke',11,30,1,'Launches by itself at 30 kills in a row. It cannot be equipped. When it detonates the match ends and the player who called it wins.']];
+ ['nuke','Nuke',11,12,1,'Launches automatically at 12 consecutive kills. The blast ends the match with a victory for the launching team or player.']];
 var STK={},STKL=[];for(const[id,n,c,k,lv,d]of STK_){STK[id]={id,n,c,k,lv,d};STKL.push(STK[id]);if(typeof UNL!='undefined')UNL['sk:'+id]=lv}
 var SK_DEF=['uav','care','precision'];
 
@@ -78,21 +78,25 @@ function skModel(id){const g=new THREE.Group(),M={},mat=c=>M[c]||(M[c]=new THREE
    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
    geometry.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(vertices.length/3*2),2));
    geometry.computeVertexNormals();
-   g.add(new THREE.Mesh(geometry,mat(color)));
+   const mesh=new THREE.Mesh(geometry,mat(color));
+   g.add(mesh);return mesh;
   };
   const tailBoom=[[-3.82,.39,.13,.17],[-2.92,.25,.23,.19],[-1.24,.06,.46,.30]];
-  loft(tailBoom,shell);
+  const boom=new THREE.Group();
+  boom.position.set(0,.27,-2.65);g.add(boom);
+  const tailPart=mesh=>{mesh.position.sub(boom.position);boom.add(mesh)};
+  tailPart(loft(tailBoom,shell));
   loft([[-1.60,.01,.36,.41],[-1.13,.01,.65,.61],[.58,-.02,.64,.55],[1.38,-.15,.49,.39],[1.90,-.18,.25,.19]],shell);
   loft([[-.15,.40,.51,.28],[.63,.37,.56,.34],[1.32,.16,.46,.26],[1.77,-.01,.27,.10]],glass);
   loft([[-1.49,.45,.42,.20],[-1.08,.51,.57,.27],[-.35,.52,.55,.24],[.03,.43,.39,.16]],trim);
-  B(.04,.47,1.32,0,.61,-3.54,shell,-.35);
-  B(.13,.78,.54,0,.76,-3.61,shell,-.34);
+  tailPart(B(.04,.47,1.32,0,.61,-3.54,shell,-.35));
+  tailPart(B(.13,.78,.54,0,.76,-3.61,shell,-.34));
   B(.09,.05,1.04,0,-.46,.31,underside);
   B(.045,.46,.06,0,.14,1.52,underside,.68);
   for(const side of [-1,1]){
    B(.044,.36,.59,side*.647,.19,-.55,glass,0,side*.012);
    B(.045,.045,.62,side*.668,-.05,-.53,trim);
-   B(.04,.24,.41,side*.17,.43,-3.41,trim,0,side*.20);
+   tailPart(B(.04,.24,.41,side*.17,.43,-3.41,trim,0,side*.20));
    B(1.19,.088,.48,side*.97,-.28,-.28,shell,0,side*.12,-side*.10);
    Sp(.066,side*1.54,-.33,-.25,em(side<0?0xf36c42:0x7bac92));
    for(const z of [-.55,.67])B(.073,.50,.09,side*.64,-.63,z,underside,0,0,side*.52);
@@ -100,7 +104,7 @@ function skModel(id){const g=new THREE.Group(),M={},mat=c=>M[c]||(M[c]=new THREE
    B(.102,.10,.38,side*.76,-.76,1.20,underside,-.58);
   }
   Cy(.105,.31,0,.90,-.34,underside);
-  Cy(.12,.19,.09,.42,-3.73,underside,'x');
+  tailPart(Cy(.12,.19,.09,.42,-3.73,underside,'x'));
   if(variant==='overwatch'){
    B(.84,.28,1.45,0,-.48,-.47,underside);
    for(const side of [-1,1])B(.26,.20,.72,side*1.02,-.46,-.23,trim);
@@ -119,8 +123,8 @@ function skModel(id){const g=new THREE.Group(),M={},mat=c=>M[c]||(M[c]=new THREE
   const main=blades(4,2.68),tail=blades(3,.47),tailMount=new THREE.Group();
   main.position.set(0,1.04,-.34);
   tailMount.position.set(.21,.42,-3.73);tailMount.rotation.z=Math.PI/2;tailMount.add(tail);
-  g.add(main,tailMount);
-  g.userData.chopper={main,tail};
+  g.add(main);tailPart(tailMount);
+  g.userData.chopper={main,tail,boom};
   LX.mergeRig?.(g);
  };
  const dog=(c)=>{B(.28,.3,.7,0,.55,0,c);B(.2,.22,.3,0,.7,.5,c);B(.1,.1,.18,0,.66,.72,BLK);Co(.05,.12,.07,.9,.45,c);Co(.05,.12,-.07,.9,.45,c);for(const sx of[-1,1])for(const sz of[-1,1])B(.08,.45,.1,sx*.12,.22,sz*.25,c);B(.06,.06,.45,0,.62,-.5,c,.5);B(.3,.06,.1,0,.68,.4,RED)};
@@ -274,58 +278,111 @@ function skDetachModel(model){
  if(model?.userData.chopper)gfxDispose(model);
 }
 const streakChopperTypes=new Set(['achopper','enemy-chopper','overwatch','gunner']);
+function skWreckSound(point,heavy){
+ const distance=point.distanceTo(C.position),volume=cl(1-distance/115,.06,1);
+ noise(heavy?.64:.34,heavy?370:880,(heavy?.33:.24)*volume);
+ beep(heavy?64:102,heavy?.35:.16,'sine',.14*volume);
+}
 function skChopperCrash(model,point,heading){
- const m=model,mast=m.userData.chopper.main;
- m.position.copy(point);m.rotation.set(.04,heading,0);S.add(m);
- m.updateWorldMatrix(true,true);S.attach(mast);
- const dx=Math.sin(heading),dz=Math.cos(heading);
- const scorched=new Set();
- m.traverse(node=>{if(node.isMesh&&node.material?.color)scorched.add(node.material.color)});
- for(const color of scorched)color.multiplyScalar(.64);
- SK.chopperWrecks.push({m,mast,dx:dx*5,dz:dz*5,vy:-1.4,time:0,settle:0,trail:0,
-  rotorX:dx*8+dz*5,rotorZ:dz*8-dx*5,rotorY:3.6,roll:dx<0?-1:1,mastLanded:false});
- JX.explode?.(point,{R:4.2,c:0xffa249});
- burst(point,24,0xff9940,10,.73,.31);
- burst(point,9,0x342f32,3,1.2,.43);
- noise(.29,810,.18);
+ const {main,boom}=model.userData.chopper,scale=model.scale.x,forward=V(Math.sin(heading),0,Math.cos(heading));
+ const right=V(forward.z,0,-forward.x),side=forward.x<0?-1:1;
+ model.position.copy(point);model.rotation.set(-.12,heading,.16*side);
+ S.add(model);
+ model.updateWorldMatrix(true,true);
+ S.attach(main);S.attach(boom);
+ const colors=new Set();
+ for(const root of [model,boom,main])root.traverse(node=>{if(node.material?.color)colors.add(node.material.color)});
+ for(const color of colors)color.multiplyScalar(.64);
+ const piece=(mesh,velocity,spin,radius,kind)=>({mesh,velocity,spin,radius:radius*scale,kind,landed:0,bounce:0});
+ const body=piece(model,forward.clone().multiplyScalar(11.0).addScaledVector(right,side*2.0).setY(-2.3),
+  V(.62,side*2.85,side*1.55),.83,'body');
+ const tail=piece(boom,forward.clone().multiplyScalar(-6.6).addScaledVector(right,-side*8.3).setY(3.1),
+  V(3.7,-side*5.7,side*4.3),.55,'tail');
+ const rotor=piece(main,forward.clone().multiplyScalar(4.8).addScaledVector(right,side*9).setY(5.7),
+  V(-3.8,side*16,side*3.8),.21,'rotor');
+ if(SK.chopperWrecks.length>=12)skDisposeChopperWreck(SK.chopperWrecks.shift());
+ SK.chopperWrecks.push({pieces:[body,tail,rotor],time:0,trail:0});
+ const engine=point.clone().addScaledVector(forward,-.35).add(V(0,.5,0));
+ JX.explode?.(engine,{R:5.5,c:0xff9d39});
+ burst(engine,32,0xffae45,11,.79,.28);
+ burst(engine,14,0x3a3434,4.2,1.39,.38);
+ skWreckSound(engine,false);
 }
 function skChopperCrashSync(o,m,point,heading){
  if(netOn&&o.uid)netSend({t:'skx',fx:'chopper',u:o.uid,m:m.userData.mid,x:point.x,y:point.y,z:point.z,ry:heading,sc:m.scale.x});
 }
+function skDisposeChopperWreck(wreck){
+ for(const {mesh} of wreck.pieces){S.remove(mesh);gfxDispose(mesh)}
+}
+function skClearChopperWrecks(){
+ const wrecks=SK?.chopperWrecks;
+ if(!wrecks)return;
+ for(const wreck of wrecks)skDisposeChopperWreck(wreck);
+ wrecks.length=0;
+}
+function skChopperImpact(part){
+ const body=part.kind==='body',point=part.mesh.position.clone();
+ point.y-=part.radius*.56;
+ if(body){
+  JX.explode?.(point,{R:7.3,c:0xff8636});
+  burst(point,34,0xffa543,10,.90,.32);
+  burst(point,22,0x332e31,4.2,1.8,.51);
+  skWreckSound(point,true);
+ }else{
+  burst(point,part.kind==='tail'?16:9,0xeeb173,5.8,.42,.13);
+  burst(point,7,0x827266,2.9,.74,.20);
+ }
+}
+function skChopperWreckStep(part,dt){
+ const {mesh,velocity,spin,radius}=part,p=mesh.position;
+ if(!part.landed){
+  velocity.y-=15.5*dt;
+  const travel=velocity.length()*dt,direction=velocity.clone().normalize();
+  const hit=castW(p,direction,travel+radius);
+  p.addScaledVector(direction,cl(hit-radius,0,travel));
+  mesh.rotateX(spin.x*dt);mesh.rotateY(spin.y*dt);mesh.rotateZ(spin.z*dt);
+  const floor=MAPS[sel.map].groundHeight?.(p.x,p.z)??0;
+  if(hit<travel+radius-1e-4||p.y<=floor+radius){
+   p.y=Math.max(p.y,floor+radius);
+   part.landed=dt;part.bounce=part.kind==='body'?.16:part.kind==='tail'?.34:.20;
+   velocity.y=0;velocity.multiplyScalar(part.kind==='body'?.61:.42);
+   // Fuselage scrapes on its side while the separated pieces bounce and skid.
+   const side=spin.z<0?-1:1;
+   part.rest=new THREE.Quaternion().setFromEuler(new THREE.Euler(part.kind==='body'?.14:0,mesh.rotation.y,
+    part.kind==='body'?side*1.26:part.kind==='tail'?side*.46:side*.12,'YXZ'));
+   skChopperImpact(part);
+  }
+  return;
+ }
+ part.landed+=dt;
+ const body=part.kind==='body',distance=velocity.length()*dt;
+ if(distance>.002){
+  const direction=velocity.clone().normalize(),hit=castW(p,direction,distance+radius);
+  p.addScaledVector(direction,cl(hit-radius,0,distance));
+  if(hit<distance+radius-1e-4)velocity.setScalar(0);
+  else velocity.multiplyScalar(Math.exp(-dt*(body?2.5:4.1)));
+ }
+ const floor=MAPS[sel.map].groundHeight?.(p.x,p.z)??0;
+ const startY=p.y+.30,down=castW(V(p.x,startY,p.z),V(0,-1,0),radius+.52);
+ const height=Math.max(floor+radius,down<radius+.52?startY-down+radius:p.y-5.5*dt);
+ const hop=Math.sin(Math.PI*cl(part.landed/.34,0,1))*part.bounce;
+ p.y+=(height+hop-p.y)*Math.min(1,dt*16);
+ if(!body&&part.landed<.29)mesh.rotateY(spin.y*dt*(1-part.landed/.29)*.57);
+ mesh.quaternion.slerp(part.rest,1-Math.exp(-dt*(body?6.5:9.0)));
+}
 function skChopperCrashTick(dt){
  for(let i=SK.chopperWrecks.length-1;i>=0;i--){
-  const w=SK.chopperWrecks[i],p=w.m.position,blade=w.mast.position;w.time+=dt;w.trail-=dt;
-  if(!w.mastLanded){
-   w.rotorY-=14*dt;blade.x+=w.rotorX*dt;blade.y+=w.rotorY*dt;blade.z+=w.rotorZ*dt;
-   w.mast.rotation.x+=dt*4;w.mast.rotation.y+=dt*19;w.mast.rotation.z+=dt*3;
-   const ground=MAPS[sel.map].groundHeight?.(blade.x,blade.z)??0;
-   if(blade.y<ground+.13){blade.y=ground+.13;w.mastLanded=true;burst(blade,5,0xcaa577,3,.25,.11)}
+  const wreck=SK.chopperWrecks[i],body=wreck.pieces[0];
+  wreck.time+=dt;wreck.trail-=dt;
+  for(const part of wreck.pieces)skChopperWreckStep(part,dt);
+  if(wreck.trail<=0){
+   const p=body.mesh.position.clone().add(V(0,body.landed?.51:.04,0));
+   burst(p,body.landed?3:5,0x353034,body.landed?1.8:2.9,body.landed?1.69:1.03,body.landed?.45:.30);
+   if(body.landed<1.9)burst(p,body.landed?2:1,0xff9233,4.8,.46,.14);
+   wreck.trail=body.landed?.11:.049;
   }
-  if(!w.settle){
-   w.vy-=13.5*dt;
-   const delta=V(w.dx*dt,w.vy*dt,w.dz*dt),speed=delta.length();
-   const distance=speed?castW(p,delta.clone().multiplyScalar(1/speed),speed+.46):1;
-   const ground=MAPS[sel.map].groundHeight?.(p.x,p.z)??0;
-   p.addScaledVector(delta,Math.min(1,Math.max(0,distance-.45)/Math.max(.001,speed)));
-   w.m.rotation.y+=dt*(.56+w.time*.32)*w.roll;
-   w.m.rotation.x+=dt*.81;w.m.rotation.z+=dt*(.9+w.time*.37)*w.roll;
-   if(distance<speed+.45||p.y<=ground+.52||w.time>6){
-    w.settle=dt;
-    p.y=Math.max(p.y,ground+.43);
-    w.m.rotation.x=.12;w.m.rotation.z=1.17*w.roll;
-    JX.explode?.(p,{R:6.8,c:0xff8231});
-    burst(p,33,0xffa64c,11,.92,.39);burst(p,19,0x443d3b,4,1.8,.55);
-    noise(.67,386,.27);
-   }
-  }else w.settle+=dt;
-  if(w.trail<=0){
-   const at=p.clone();at.y+=w.settle?.65:.12;
-   burst(at,w.settle?3:4,0x3c3938,2.6,w.settle?1.72:1.19,w.settle?.48:.32);
-   if(w.settle<1.7)burst(at,w.settle?2:1,0xff963f,4,.37,.16);
-   w.trail=w.settle?.13:.05;
-  }
-  if(w.settle>3.5||w.time>9){
-   skDetachModel(w.m);S.remove(w.mast);gfxDispose(w.mast);SK.chopperWrecks.splice(i,1);
+  if(wreck.pieces.every(part=>part.landed>4.4)||wreck.time>11){
+   skDisposeChopperWreck(wreck);SK.chopperWrecks.splice(i,1);
   }
  }
 }
@@ -478,7 +535,7 @@ function skGuidedCandidate(origin,direction,preferred){
 }
 function skGuidedAim(dt){
  if(cw()?.k!=='LO'||P.dead||paused||over||SK.rc||SK.tablet||breachCombatLocked()){
-  SK.lock=null;guidedLockHud.hidden=true;for(const w of SK.chopperWrecks){skDetachModel(w.m);S.remove(w.mast);gfxDispose(w.mast)}SK.chopperWrecks.length=0;return;
+  SK.lock=null;guidedLockHud.hidden=true;return;
  }
  const previous=SK.lock,target=skGuidedCandidate(vrOrg()||C.position,aimDir(),previous?.target.asset);
  const age=target?(target.asset===previous?.target.asset?previous.age+dt:dt):0;
@@ -565,7 +622,7 @@ function skTick(dt){SK.t+=dt;skUavTick(dt);skChopperCrashTick(dt);skTabletTick()
  skEaTick(dt);rcTick(dt);if(typeof skAirTick=='function')skAirTick(dt);skTickSuit(dt)}
 function skTickSuit(dt){const s=SK.suit;if(!s)return;s.t-=dt;if(s.t<=0||P.dead)skEndSuit(P.dead?'':'Suit powered down')}
 function skEndSuit(why){const s=SK.suit;if(!s)return;SK.suit=null;P.mhp=s.mhp;P.msh=s.msh;P.hp=Math.min(P.hp,P.mhp);P.sh=Math.min(P.sh,P.msh);if(s.wk)skDropHeavy(s.wk);if(why)msg(why,1.5)}
-function skReset(){SK.lock=null;guidedLockHud.hidden=true;for(const m of SK.guided){S.remove(m.m);gfxDispose(m.m)}SK.guided.length=0;skTabletClose();SK.tabletTrigger=false;for(const w of SK.wrecks){S.remove(w.m);gfxDispose(w.m)}SK.wrecks=[];SK.enemyUav=24;for(const o of SK.objs.slice())skRemove(o,false);for(const e of SK.ea)skDetachModel(e.m);SK.ea=[];rcEnd();for(const l of SK.lines)disposeStreakLine(l);SK.lines=[];if(typeof skAirClear=='function')skAirClear();SK.suit=null;SK.uavT=SK.advT=SK.prT=SK.cuavT=SK.empT=SK.flakT=0;SK.ping=[];SK.eaT=70;SK.q=[];SK.got={};gun.visible=true}
+function skReset(){skClearChopperWrecks();SK.lock=null;guidedLockHud.hidden=true;for(const m of SK.guided){S.remove(m.m);gfxDispose(m.m)}SK.guided.length=0;skTabletClose();SK.tabletTrigger=false;for(const w of SK.wrecks){S.remove(w.m);gfxDispose(w.m)}SK.wrecks=[];SK.enemyUav=24;for(const o of SK.objs.slice())skRemove(o,false);for(const e of SK.ea)skDetachModel(e.m);SK.ea=[];rcEnd();for(const l of SK.lines)disposeStreakLine(l);SK.lines=[];if(typeof skAirClear=='function')skAirClear();SK.suit=null;SK.uavT=SK.advT=SK.prT=SK.cuavT=SK.empT=SK.flakT=0;SK.ping=[];SK.eaT=70;SK.q=[];SK.got={};gun.visible=true}
 /* hooks */
 {const _ft=featTick;featTick=function(dt){_ft.apply(this,arguments);if(mode!='Zombies')skTick(dt)}}
 {const _fr=featReset;featReset=function(){_fr.apply(this,arguments);skReset()}}
@@ -919,10 +976,12 @@ var skSel=()=>{if(!Array.isArray(L.ks)||L.ks.length!=3)L.ks=SK_DEF.slice();retur
 var skOK=id=>!!STK[id]&&(typeof unlocked=='function'?unlocked('sk:'+id):true);
 {const _san=sanitize;sanitize=function(){_san.apply(this,arguments);const k=skSel();for(let i=0;i<3;i++)if(!skOK(k[i])||k[i]=='nuke')k[i]=SK_DEF[i]}}
 function skAward(){if(mode=='Zombies')return;for(const id of skSel()){const s=STK[id];if(!s||SK.got[id]||q.includes(id))continue;if(ks>=Math.max(1,s.k-hl())){SK.got[id]=1;q.push(id);msg(s.n+' ready: press '+(2+q.length),2.5);if(typeof popup=='function')popup(s.n.toUpperCase(),'KILLSTREAK READY')}}
- if(ks>=30&&!SK.got.nuke&&!over&&!P.dead&&!SK.nk){SK.got.nuke=1;if(typeof popup=='function')popup('TACTICAL NUKE','30 KILLS');SKB.nuke()}}
+ if(ks>=NUKE_KILLS&&!P.dead&&(!netOn||isHost))skNukeStart()}
 function useStreak(i){if(breachCombatLocked())return;i=i||0;if(mode=='Zombies')return zUse();if(P.dead||SK.rc||SK.tablet||q.length<=i)return;const id=q[i],f=SKB[id];if(id==='precision'){f();return}if(!f){q.splice(i,1);return}q.splice(i,1);beep(500,.2,'sine',.1);f()};
 function ksHud(){const sel=skSel(),row=(id)=>{const s=STK[id],t=Math.max(1,s.k-hl()),qi=q.indexOf(id),rdy=qi>=0,used=!rdy&&SK.got[id];return `<div class="kt ${rdy?'rdy':used?'used':''}"><b>${s.n}</b><i>${rdy?'['+(qi+3)+'] READY':used?'USED':Math.min(ks,t)+' / '+t}</i></div>`},
- h=sel.map(row).join('')+q.filter(id=>!sel.includes(id)).map(row).join('');if(h!=ksC){ksC=h;$('#kst').innerHTML=`<small>KILLSTREAKS · ${ks}</small>`+h}};
+ nuke=netOn&&!isHost?nukeRuns.get(myId)||0:ks,
+ h=sel.map(row).join('')+q.filter(id=>!sel.includes(id)).map(row).join('')+
+ (skNukeEligible()?`<div class="kt nuke-progress"><b>Nuke</b><i>${Math.min(nuke,NUKE_KILLS)} / ${NUKE_KILLS} consecutive</i></div>`:'');if(h!=ksC){ksC=h;$('#kst').innerHTML=`<small>KILLSTREAKS · ${ks}</small>`+h}};
 /* ---------- images ---------- */
 var skImg=id=>{const u=objImg('sk_'+id,()=>skModel(id));return u||''};
 var skTag=id=>{const u=skImg(id);return u?`<img src="${u}" alt="">`:''};
@@ -936,7 +995,7 @@ function skRender(){const e=$('#p-ks');if(!e)return;const sel=skSel(),cur=STK[SK
  e.innerHTML=`<div class="skp"><div class="sk-top"><button class="cu-back" data-skact="back">‹</button><h2>SCORESTREAKS</h2><div class="sk-cats"><button data-skcat="-1" class="${SKU.cat<0?'on':''}">ALL</button>${SKC.map((n,i)=>`<button data-skcat="${i}" class="${SKU.cat==i?'on':''}" title="${n}">${i+1}</button>`).join('')}</div></div>
   <div class="sk-main"><div class="sk-grid">${tiles}</div><aside class="sk-info"><h3>${hid?'???':cur.n}</h3><p class="sk-d">${hid?'A hidden streak. Reach the level to reveal it.':cur.d}</p><p class="sk-m">${SKC[cur.c]} · ${cur.k} kills${lock?` · unlocks at level ${cur.lv}`:''}</p><div class="sk-big">${hid?'':skTag(cur.id)}</div>
    <button class="big sk-eq" data-skact="equip" ${lock&&!(prof.tok>0)?'disabled':''}>${lock?(prof.tok>0?'Spend 1 unlock token':'Locked'):sel.includes(cur.id)?'Selected in slot '+(sel.indexOf(cur.id)+1):'Equip to slot '+(SKU.slot+1)}</button></aside></div>
-  <div class="sk-sel"><h4>SELECTED</h4><div class="sk-slots">${slots}</div><p class="sk-h">Pick a slot, then a streak. Streaks are earned in a row without dying: the kills number is how many kills each needs. Press 3, 4, 5 to use them in the order you earn them. The Nuke cannot be equipped: it launches by itself at 30 kills in a row.</p></div></div>`}
+  <div class="sk-sel"><h4>SELECTED</h4><div class="sk-slots">${slots}</div><p class="sk-h">Pick a slot, then a streak. Press 3, 4, or 5 to activate an earned streak. A Nuke launches automatically after ${NUKE_KILLS} consecutive kills and ends the match.</p></div></div>`}
 document.addEventListener('click',e=>{const t=e.target;const op=t.closest('.ls[data-slot="ks"]');if(op){e.stopImmediatePropagation();skOpen();return}if(!t.closest('#p-ks'))return;
  const a=t.closest('[data-skact]');if(a){if(a.dataset.skact=='back')skBack();else if(a.dataset.skact=='equip'){const id=SKU.sel;if(!skOK(id)&&id!='nuke'&&STK[id]){if(typeof tokenSpend=='function')tokenSpend('sk:'+id);skRender();return}if(!skOK(id)||id=='nuke')return;const sel=skSel(),j=sel.indexOf(id);if(j>=0&&j!=SKU.slot){const tmp=sel[SKU.slot];sel[SKU.slot]=id;sel[j]=tmp}else sel[SKU.slot]=id;try{ui()}catch(er){}skRender()}return}
  const c=t.closest('[data-skcat]');if(c){SKU.cat=+c.dataset.skcat;skRender();return}const s=t.closest('[data-sk]');if(s){SKU.sel=s.dataset.sk;skRender();return}const sl=t.closest('[data-ss]');if(sl){SKU.slot=+sl.dataset.ss;SKU.sel=skSel()[SKU.slot];skRender()}},true);
@@ -949,7 +1008,7 @@ try{ldRender()}catch(e){}
    explosions are shown to everybody, and the NUKE is announced to the whole lobby and ends the match for everyone. Rocket Launcher and RayGun deal extra damage to streaks. ---------- */
 var NUKE_BY=0;
 var skMul=w=>(w?.k==='RG'?3.5:w?.k==='RL'?4:1)*(w?.streakDamage??1);
-SK.uid=0;SK.gh={};SK.guided=[];SK.chopperWrecks=[];SK.lock=null;SK.wrecks=[];SK.enemyUav=24;SK.tablet=null;SK.na=0;SK.nk=0;
+SK.uid=0;SK.gh={};SK.guided=[];SK.chopperWrecks=[];SK.lock=null;SK.wrecks=[];SK.enemyUav=24;SK.tablet=null;SK.na=0;
 {const _sm=skModel;skModel=function(id){const g=_sm.apply(this,arguments);if(g&&g.userData)g.userData.mid=id;return g}}
 {const _a=skAdd;skAdd=function(o){const r=_a.apply(this,arguments);if(r&&!r.uid)r.uid=++SK.uid;return r}}
 function skNetSend(dt){if(!netOn||!run||over)return;SK.na+=dt;if(SK.na<.1)return;SK.na=0;const l=[],mid=m=>m.userData&&m.userData.mid;
@@ -1006,15 +1065,206 @@ function skNetFx(d){if(d.id==myId||!run)return;const p=V(d.x,d.y,d.z);
 /* explosions: shown to everyone, and rockets / RayGun shots hurt other players' streaks in the blast */
 {const _sb=skBlast;skBlast=function(p,R,d,name,quiet){_sb.apply(this,arguments);if(netOn)netSend({t:'skx',x:+p.x.toFixed(1),y:+p.y.toFixed(1),z:+p.z.toFixed(1),fx:name==='Precision Airstrike'?'precision':undefined})}}
 {const _st=skTick;skTick=function(dt){try{_st.apply(this,arguments)}catch(e){}if(!interactHeld())SK.fp=0;try{skGhostTick(dt);skNetSend(dt);if(run&&!over&&!P.dead)skAward()}catch(e){}}}
-{const _sr=skReset;skReset=function(){_sr.apply(this,arguments);skGhostClear();SK.nk=0;SK.fp=0;NUKE_BY=0}}
-/* ---------- the nuke ---------- */
-function skNukeStart(){if(SK.nk)return;if(netOn)netSend({t:'nuke',by:myId});skNukeSeq(myId,1)}
-function skNukeSeq(by,mine){if(SK.nk)return;SK.nk=1;let n=8;const who=mine?'YOU':String(names[by]||'AN ENEMY').toUpperCase();msg((mine?'NUKE LAUNCHED':'NUKE INBOUND · '+who)+' · '+n,2);noise(2,100,.3);
- const iv=setInterval(()=>{if(!run||over){clearInterval(iv);SK.nk=0;return}n--;msg(n>0?'NUKE IN '+n:'DETONATION',1);beep(400+(8-n)*90,.15,'square',.08);
-  if(n<=0){clearInterval(iv);ST.flash=3;const e=$('#flash');if(e)e.style.opacity=1;noise(2.5,80,.4);if(mine)for(const b of foes())skHurt(b,9999,'Nuke');
-   setTimeout(()=>{SK.nk=0;if(!run||over)return;
-    if(!netOn)endGame('Victory · Nuke');
-    else if(isHost){NUKE_BY=by;const win=teamMode()?(mpTeams[by]||myTeam)==myTeam:by==myId;endGame(win?'Victory':'Defeat')}},1800)}},1000)}
+{const _sr=skReset;skReset=function(){skNukeClear();nukeRuns.clear();_sr.apply(this,arguments);skGhostClear();SK.fp=0;NUKE_BY=0}}
+/* The host tallies consecutive confirmed kills and announces one finale per round. */
+const NUKE_KILLS=12,nukeDropAt=2.8,nukeImpactAt=5.3,nukeFinishAt=8.2;
+const nukeRuns=new Map();
+const nukeDisplay=document.createElement('div');
+nukeDisplay.id='nuke-warning';nukeDisplay.hidden=true;
+nukeDisplay.innerHTML='<div class="nuke-flash"></div><div class="nuke-announcement"><small>☢ &nbsp; EMERGENCY BROADCAST</small><strong role="alert"></strong><div class="nuke-readout"><span>IMPACT IN</span><b></b></div><div class="nuke-countdown"></div></div>';
+document.body.append(nukeDisplay);
+const nukeName=nukeDisplay.querySelector('strong'),nukeClock=nukeDisplay.querySelector('.nuke-readout b');
+let nukeFinale=null;
+function skNukeEligible(){
+ return multiplayerMovement()&&!GG.on&&!OI.on&&mode!=='Survival'&&!sdGameRuntime?.drivingOnly();
+}
+function skNukeCredit(id){
+ if(!run||over||!isHost||!skNukeEligible()||nukeFinale||id===myId||!hasOwn(names,id))return;
+ const count=(nukeRuns.get(id)||0)+1;nukeRuns.set(id,count);
+ const link=conns.find(c=>c.peer===id&&c.vf&&c.open&&!c.blocked);
+ if(link)sendMatchPacket(link,{t:'nuke-progress',count});
+ if(count===NUKE_KILLS)skNukeStart(id);
+}
+function skNukeStart(by=myId||'me'){
+ if(!run||over||nukeFinale||!skNukeEligible()||netOn&&!isHost)return;
+ const name=netOn?(by===myId?myName:names[by]):$('#nm')?.value||'';
+ const call={by,name:onlineName(name||'Player'),team:teamMode()?pTeamForNuke(by):''};
+ if(netOn)netSend({t:'nuke',...call});
+ skNukeSeq(call);
+}
+function pTeamForNuke(by){return netOn?netTeam(mpTeams[by]):pTeam()}
+function skNukeSeq(call){
+ if(!run||over||nukeFinale||!skNukeEligible())return;
+ const aim=V(0,gnd({x:0,y:100,z:0})+.25,0),camera=new THREE.PerspectiveCamera(50,C.aspect,.06,C.far);
+ nukeFinale={...call,started:performance.now(),phase:'warning',aim,camera,objects:new THREE.Group(),
+  nextSiren:0,marks:[],local:V(P.x,P.y,P.z),dissolve:{value:0}};
+ S.add(nukeFinale.objects);
+ NUKE_BY=call.by;
+ nukeDisplay.className='warning';nukeDisplay.hidden=false;
+ nukeDisplay.style.setProperty('--nuke-time','1');
+ nukeName.textContent=call.name+' HAS LAUNCHED A NUKE';
+ nukeClock.textContent=nukeImpactAt.toFixed(1);
+ skTabletClose();paused=0;$('#pause').style.display='none';clearTouchContacts();
+ trig=fresh=key.Fire=key.FireTap=0;
+}
+function skNukeMesh(root,geometry,material){
+ const mesh=new THREE.Mesh(geometry,material);root.add(mesh);return mesh;
+}
+function skNukeDrop(f){
+ f.phase='drop';nukeDisplay.className='drop';
+ const housing=skModel('nuke');housing.rotation.x=Math.PI/2;
+ f.bomb=new THREE.Group();f.bomb.add(housing);f.bomb.scale.setScalar(1.5);f.objects.add(f.bomb);
+ const trail=new THREE.MeshBasicMaterial({color:0xffaa52,transparent:true,opacity:.52,depthWrite:false,blending:THREE.AdditiveBlending});
+ f.trail=skNukeMesh(f.bomb,new THREE.ConeGeometry(.65,19,12),trail);
+ f.trail.position.y=11.6;
+ f.glare=new THREE.PointLight(0xff601c,2.4,38,1.3);f.bomb.add(f.glare);
+ flNoise(2.5,2300,150,.13,'bandpass',1.4,0);
+}
+function skNukeBurn(f,actor){
+ const materials=new Map();
+ actor.traverse(o=>{
+  if(o.isSprite){f.marks.push([o,o.visible]);o.visible=false;return}
+  if(!o.isMesh||Array.isArray(o.material))return;
+  const source=o.material;
+  let burnt=materials.get(source);
+  if(!burnt){
+   burnt=source.clone();materials.set(source,burnt);
+   burnt.customProgramCacheKey=()=>source.customProgramCacheKey()+'|nuke-disintegrate';
+   burnt.onBeforeCompile=(shader,renderer)=>{
+    source.onBeforeCompile.call(source,shader,renderer);
+    shader.uniforms.nukeDissolve=f.dissolve;
+    shader.vertexShader='varying vec3 nukeWorld;\n'+shader.vertexShader.replace('#include <worldpos_vertex>',
+     '#include <worldpos_vertex>\nnukeWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
+    shader.fragmentShader='varying vec3 nukeWorld; uniform float nukeDissolve;\n'+shader.fragmentShader.replace(
+     '#include <dithering_fragment>',
+     'float grain=fract(sin(dot(floor(nukeWorld*32.0),vec3(12.9898,78.233,39.425)))*43758.5453);\n'+
+     'if(grain<nukeDissolve)discard;\n'+
+     'gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.0,0.33,0.07),clamp((nukeDissolve+0.33-grain)*2.7,0.0,1.0));\n'+
+     '#include <dithering_fragment>');
+   };
+  }
+  f.marks.push([o,source,burnt]);o.material=burnt;
+ });
+ for(const material of materials.values())f.burnt.add(material);
+}
+function skNukeImpact(f){
+ f.phase='impact';nukeDisplay.className='impact';f.bomb.visible=false;
+ const make=(color,opacity=1)=>new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,blending:THREE.AdditiveBlending});
+ f.core=skNukeMesh(f.objects,new THREE.SphereGeometry(1,28,16),make(0xff8026,.77));
+ f.core.position.copy(f.aim);
+ f.wave=skNukeMesh(f.objects,new THREE.TorusGeometry(1,.032,7,96),make(0xffce88,.85));
+ f.wave.rotation.x=-Math.PI/2;f.wave.position.copy(f.aim);
+ f.wave.position.y+=.25;
+ f.column=skNukeMesh(f.objects,new THREE.CylinderGeometry(.6,1,1,20,1,true),make(0xff7b29,.52));
+ const puffGeometry=new THREE.IcosahedronGeometry(1,2),random=MK.rnd(7718);
+ f.cloud=[];
+ for(let i=0;i<19;i++){
+  const angle=i*Math.PI*2/19;
+  const puff=skNukeMesh(f.objects,puffGeometry,new THREE.MeshStandardMaterial({
+   color:i%3===0?0x3b2426:0x251d23,emissive:0xa43614,emissiveIntensity:.85,
+   roughness:.98,transparent:true,opacity:0,depthWrite:false
+  }));
+  f.cloud.push({puff,angle,lift:random()*8,radius:4+random()*5});
+ }
+ f.light=new THREE.PointLight(0xff9e4f,9,Math.max(125,H*2),1.3);f.objects.add(f.light);f.light.position.copy(f.aim).y+=8;
+ const localBody=new THREE.Group();mkHuman(localBody,{operator:passOperator()});
+ f.localBody=localBody;localBody.position.copy(f.local);localBody.rotation.y=yaw+Math.PI;S.add(localBody);
+ f.burnt=new Set();skNukeBurn(f,localBody);
+ const actors=[f.local];
+ for(const b of bots){
+  if(!b.al)continue;
+  skNukeBurn(f,b.m);actors.push(V(b.x,b.y,b.z));b.hp=b.sh=0;b.al=0;b.dc=(b.dc||0)+1;
+ }
+ if(!P.dead)deaths++;
+ endDeath();P.hp=P.sh=0;P.dead=1;gun.visible=false;ks=0;q.length=0;
+ const embers=[];
+ for(const point of actors)for(let i=0;i<100;i++){
+  const a=random()*Math.PI*2,y=random()*1.75,r=.12+.28*Math.sin(y*1.6);
+  embers.push([point.x+Math.sin(a)*r,point.y+y,point.z+Math.cos(a)*r,Math.sin(a)*(.3+random()*2.9),random()*3,Math.cos(a)*(.3+random()*2.9)]);
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(embers.length*3),3));
+ f.embers=embers;f.ash=new THREE.Points(geometry,new THREE.PointsMaterial({color:0xff9b4c,size:.083,transparent:true,opacity:.95,depthWrite:false,blending:THREE.AdditiveBlending}));
+ f.ash.frustumCulled=false;f.objects.add(f.ash);
+ flNoise(2.55,1800,66,.48,'lowpass',.8,0);flTone(92,24,2.6,.35,0,'sine');
+ flNoise(1.2,6500,1100,.12,'bandpass',.7,.15);
+}
+function skNukeCamera(){
+ const f=nukeFinale;
+ return f&&f.phase!=='warning'&&f.camera;
+}
+function skNukeTick(){
+ const f=nukeFinale,t=(performance.now()-f.started)/1000;
+ if(t<nukeImpactAt){
+  const seconds=Math.max(0,nukeImpactAt-t);
+  nukeClock.textContent=seconds.toFixed(1);
+  nukeDisplay.style.setProperty('--nuke-time',seconds/nukeImpactAt);
+  if(t>=f.nextSiren){
+   f.nextSiren=t+(t<nukeDropAt?1.19:.72);
+   flTone(320,790,.48,.18,0,'triangle');
+   flTone(760,320,.50,.16,.42,'sawtooth',1500);
+  }
+ }
+ const camera=f.camera;
+ if(camera.aspect!==C.aspect){camera.aspect=C.aspect;camera.updateProjectionMatrix()}
+ if(t>=nukeDropAt&&f.phase==='warning')skNukeDrop(f);
+ if(t>=nukeImpactAt&&f.phase==='drop')skNukeImpact(f);
+ if(f.phase==='drop'){
+  const p=cl((t-nukeDropAt)/(nukeImpactAt-nukeDropAt),0,1),height=96*(1-p*p);
+  f.bomb.position.set(-12*(1-p),f.aim.y+height+3,-6*(1-p));
+  f.bomb.rotation.set(-.13,p*5,-.10);
+  camera.position.copy(f.bomb.position).add(V(8.5-2*p,4.8+p*2,12-2*p));
+  camera.lookAt(f.bomb.position.x,f.bomb.position.y-2.7,f.bomb.position.z);
+ }else if(f.phase==='impact'){
+  const a=t-nukeImpactAt,spread=Math.max(1,a*Math.max(68,H*.9));
+  nukeDisplay.style.setProperty('--nuke-flash',Math.pow(Math.max(0,1-a/.72),2)*.92);
+  f.core.scale.setScalar(1+24*(1-Math.exp(-a*3.3)));f.core.material.opacity=Math.max(0,.81-a*.39);
+  f.wave.scale.setScalar(spread);f.wave.material.opacity=Math.max(0,.84-a*.31);
+  f.column.scale.set(5+a*5,5+a*25,5+a*5);f.column.position.copy(f.aim).y+=f.column.scale.y*.45;
+  f.column.material.opacity=Math.max(0,.50-a*.15);
+  f.light.intensity=9*Math.exp(-a*1.65);
+  for(const {puff,angle,lift,radius} of f.cloud){
+   const r=radius*(.32+a*1.31);
+   puff.position.copy(f.aim).add(V(Math.cos(angle)*r,3+a*16+lift,Math.sin(angle)*r));
+   puff.scale.set(radius*(.48+a*.65),radius*(.42+a*.38),radius*(.49+a*.66));
+   puff.material.opacity=cl((a-.16)*.9,0,.67);puff.material.emissiveIntensity=.75*Math.exp(-a*1.2);
+  }
+  f.dissolve.value=cl((a-.84)*1.03,0,1);
+  const ashTime=Math.max(0,a-.89),attr=f.ash.geometry.attributes.position;
+  for(let i=0;i<f.embers.length;i++){
+   const [x,y,z,vx,vy,vz]=f.embers[i];
+   attr.setXYZ(i,x+vx*ashTime*ashTime,y+vy*ashTime,z+vz*ashTime*ashTime);
+  }
+  attr.needsUpdate=true;f.ash.visible=a>.89;f.ash.material.opacity=cl(1-(ashTime-.7)*.91,0,1);
+  if(a<.83){
+   camera.position.copy(f.aim).add(V(32+a*8,12+a*11,48+a*10));
+   camera.lookAt(f.aim.x,f.aim.y+8,f.aim.z);
+  }else{
+   const s=Math.sin(yaw),c=Math.cos(yaw),distance=3.9+(a-.83)*.7;
+   const focus=f.local.clone();focus.y+=1.12;
+   const offset=V(-s*distance+c*1.1,.93,-c*distance-s*1.1),length=offset.length();
+   offset.divideScalar(length);
+   camera.position.copy(focus).addScaledVector(offset,Math.max(.8,castW(focus,offset,length)-.14));
+   camera.lookAt(focus);
+  }
+  if(t>=nukeFinishAt&&(!netOn||isHost||f.receivedEnd||t>=nukeFinishAt+1.4)){
+   const win=teamMode()?f.team===pTeam():!netOn||f.by===myId;
+   skNukeClear();endGame(win?'Victory':'Defeat');
+  }
+ }
+}
+function skNukeClear(){
+ const f=nukeFinale;
+ if(!f)return;
+ nukeFinale=null;nukeDisplay.hidden=true;
+ for(const [obj,original,material] of f.marks){if(material)obj.material=original;else obj.visible=original}
+ if(f.localBody)S.remove(f.localBody);
+ for(const material of f.burnt||[])material.dispose();
+ const effects=new Set();
+ f.objects.traverse(o=>{if(o.material)effects.add(o.material)});
+ S.remove(f.objects);gfxDispose(f.objects);
+ for(const material of effects)material.dispose();
+}
 /* Temporary weapons from support and custom modes are lost on death. */
 function dropPower(){
  const had=wp.length;
@@ -1441,7 +1691,7 @@ function thTick(dt){const box=$('#danger');if(!box)return;const on=OPT.threat!==
  {const _h=hurt;hurt=function(d,b){const was=P.dead,pre=P.hp+P.sh;_h.apply(this,arguments);if(!was&&d>1&&run&&!over&&mode!='Zombies'&&!(typeof OI!='undefined'&&OI.on)&&!P.dead){const post=P.hp+P.sh;if(post>=pre-.0001){if(++still>=5)soft('invulnerable')}else{still=0;hist.push([performance.now(),pre-post])}}}}
  /* a single shot can never deal this much (streaks, the nuke and One in the Chamber are excluded) */
  {const _s=shoot;shoot=function(){inShot++;try{return _s.apply(this,arguments)}finally{inShot--}}}
- {const _hb=hitBot;hitBot=function(b,d,head){if(inShot&&d>480&&mode!='Zombies'&&!SK.nok&&!SK.nk&&!(typeof OI!='undefined'&&OI.on)&&!(cw()&&cw().heavy))soft('impossible damage');return _hb.apply(this,arguments)}}
+ {const _hb=hitBot;hitBot=function(b,d,head){if(inShot&&d>480&&mode!='Zombies'&&!SK.nok&&!(typeof OI!='undefined'&&OI.on)&&!(cw()&&cw().heavy))soft('impossible damage');return _hb.apply(this,arguments)}}
  {const _sg=startGame;startGame=function(){hist=[];still=0;overT=0;softHit=0;return _sg.apply(this,arguments)}}
  {const _eg=endGame;endGame=function(){const r=_eg.apply(this,arguments);if(!softHit&&!flagged){const n=softN();if(n>0)softS(n-1)}return r}}
  /* references to the functions that decide progress and damage, taken now that every script has loaded */

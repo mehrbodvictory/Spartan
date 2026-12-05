@@ -33,7 +33,7 @@ PROJECT RULES (kept here so every future session starts from them)
    <button data-p="lobby" class="mp" data-primary>Play</button>
    <button data-p="load" class="mp" data-primary>Loadout</button>
    <button data-p="identity" class="mp" data-primary>Locker</button>
-   <button data-p="pass" class="mp" data-primary>Battle Pass</button>
+   <button data-p="passes" class="mp" data-primary>Passes</button>
    <button data-p="chal" class="mp" data-primary>Challenges</button>
    <button data-p="record" class="mp" data-secondary>Combat record</button>
    <button data-p="zplay" class="zm" data-primary>Play</button>
@@ -50,7 +50,7 @@ PROJECT RULES (kept here so every future session starts from them)
    <button class="party-open btn alt" type="button">Party</button>
    <button id="back" class="utility-icon" type="button" aria-label="Switch game mode" title="Switch game mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M3 9h13a4 4 0 0 1 0 8h-3"/></svg></button>
    <button id="settings-open" class="utility-icon" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg></button>
-   <button id="profile-open" class="profile-open" aria-label="Player profile" aria-controls="prof" aria-expanded="false"><span id="profile-initial" aria-hidden="true"></span><b id="profile-name">Player</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+   <button id="profile-open" class="profile-open" aria-label="Player profile" aria-controls="prof" aria-expanded="false"><span id="profile-identity">Player</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
   </div>
   <div id="prof" hidden><label for="nm">Player name</label><input id="nm" type="text" maxlength="12" placeholder="Your name"><p id="rank"></p><div id="xpb"><div id="xpf"></div></div><button id="prest" class="btn sm" style="display:none"></button></div>
  </header>
@@ -117,7 +117,8 @@ PROJECT RULES (kept here so every future session starts from them)
    <div class="split-entry"><div><h3>Local split screen</h3><small id="split-help">Connect two controllers and press a button on each.</small></div><button id="split-start" class="btn alt" disabled>Start split screen</button></div>
   </section>
   <section id="p-load" class="pn" aria-label="Loadout"><div id="ld"></div></section>
-  <section id="p-pass" class="pn" aria-label="Battle Pass"></section>
+  <section id="p-passes" class="pn" aria-labelledby="passes-title"></section>
+  <section id="p-pass" class="pn" aria-label="Pass rewards"></section>
   <section id="p-chal" class="pn" aria-label="Challenges"></section>
   <section id="p-record" class="pn" aria-labelledby="record-title">
    <header class="panel-head"><div><button class="text-button back-link" data-panel="deployment">Back to Play</button><h2 id="record-title">Combat record</h2></div></header>

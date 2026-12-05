@@ -252,7 +252,7 @@ function setRoomRound(round){
  roomRound=round;roomSequence=0;roomReceived.clear();recentDamage.clear();hitRate=Object.create(null);
  for(const link of conns){
   link.markAfter=0;
-  if(link.vt)Object.assign(link.vt,{last:null,dmg:[],zd:[],nk:0,deadAt:null,breachRound:0});
+  if(link.vt)Object.assign(link.vt,{last:null,dmg:[],zd:[],deadAt:null,breachRound:0,lunarRounds:0,lunarUseAt:null});
  }
 }
 function gamePacket(data){
@@ -306,7 +306,7 @@ function broadcastRoster(){
  const looks=Object.fromEntries([[myId,idrLocal()],...peerLooks]);
  netSend({t:'roster',r:{...names},looks});
 }
-const targetedPackets=new Set(['hit','skh','zk','zqv','zmainhit','zmainnote']);
+const targetedPackets=new Set(['hit','skh','zk','zqv','zmainhit','zmainnote','lunar-state']);
 const packetTarget=data=>targetedPackets.has(data.t)&&typeof data.to==='string'?data.to:null;
 function sendRoomPacket(packet,except){
  const target=isHost?packetTarget(packet):null,frame=encodePeerPacket(packet);
@@ -330,6 +330,7 @@ function netSend(m){
 function sendMatchPacket(link,data){const packet=gamePacket({...data,id:myId});if(packet)sendPeerPacket(link,packet)}
 function fwd(d,from){const packet=gamePacket(d);if(packet)sendRoomPacket(packet,from)}
 function netClose(){
+ skNukeClear();
  window.SDPartyModRouter?.reset();
  roomOpening++;roomAuth=null;
  for(const link of pendingRoomLinks)try{link.close()}catch{}
@@ -507,12 +508,12 @@ function bhDone(cn){
  for(const message of pending)acceptGamePacket(message,cn);
 }
 /* ---------- the host vets everything a guest sends before it acts on it or relays it ---------- */
-const guestPacketTypes=new Set(['s','hit','bh','dead','sh','chat','mark','sko','skh','skx','nuke','oi','bye','hi','identity',
- 'zqb','zqd','zqe','zqh','zlon','zqp','zqw','zqr','zqv','zdn','zhelp','zmainuse','zjp','zkfieldreq','zkpr','party-sw','party-ballot','party-bench','party-mod-link','vox-shots','vox-blast','crash-glass-hit','tdh']);
-const guestRelayTypes=new Set(['s','hit','dead','sh','sko','skh','skx','nuke','oi','zqv','zdn']);
+const guestPacketTypes=new Set(['s','hit','bh','dead','sh','chat','mark','sko','skh','skx','oi','bye','hi','identity',
+ 'zqb','zqd','zqe','zqh','zlon','zqp','zqw','zqr','zqv','zdn','zhelp','zmainuse','zjp','zkfieldreq','zkpr','party-sw','party-ballot','party-bench','party-mod-link','vox-shots','vox-blast','crash-glass-hit','tdh','lunar-use']);
+const guestRelayTypes=new Set(['s','hit','dead','sh','sko','skh','skx','oi','zqv','zdn']);
 const hostPacketTypes=new Set([...guestPacketTypes,'roster','start','admitted','removed','full','room-policy','room-denied',
- 'b','bsh','o','ob','f','z','breach','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','party-mod-launch','party-mod-end','vox-update','crash-glass-state','tdx',
- 'zs','zb','zrh','zrc','zhelped','zbt','zbs','zbl','zd','zg','zpg','zpu','zpc','zk','zrev','zmainhit','zmainnote','zmaincue','zmainwin','zjkit','zjwin','zkfield','zkp']);
+ 'b','bsh','o','ob','f','z','breach','nuke','nuke-progress','assist','kd','kg','feed','pop','end','party-queue','party-return','party-sw-launch','party-mod-launch','party-mod-end','vox-update','crash-glass-state','tdx',
+ 'zs','zb','zrh','zrc','zhelped','zbt','zbs','zbl','zd','zg','zpg','zpu','zpc','zk','zrev','zmainhit','zmainnote','zmaincue','zmainwin','zjkit','zjwin','zkfield','zkp','lunar-state']);
 const netInteger=(value,max=100000)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const netPlayerId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value)&&
  value!=='prototype'&&!hasOwn(Object.prototype,value);
@@ -522,7 +523,7 @@ const netTeamScores=value=>({A:netScore(value?.A),B:netScore(value?.B)});
 function teamCanHit(from,to){
  return netPlayerId(to)&&to!==from&&hasOwn(names,to)&&(!teamMode()||mpTeams[from]!==mpTeams[to]);
 }
-const netMinPoseY=()=>mode==='Zombies'&&sel.map==='London'?-21:-8;
+const netMinPoseY=()=>mode==='Zombies'&&sel.map==='London'?-21:sel.map===LUNAR_MAP?-12:-8;
 function validNetPose(data){
  return [data.x,data.y,data.z,data.yaw,data.pi].every(Number.isFinite)&&Math.abs(data.x)<1500&&Math.abs(data.z)<1500&&
   data.y>=netMinPoseY()&&data.y<=80&&Math.abs(data.yaw)<15000&&Math.abs(data.pi)<=1.6&&
@@ -549,7 +550,7 @@ function bhKick(cn,why){
  try{sendPeerPacket(cn,{t:'removed',w:'Removed from the room ('+why+').'})}catch{}
  setTimeout(()=>cn.close(),300);
 }
-function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=performance.now(),v=cn.vt||(cn.vt={w:n,c:0,dmg:[],last:null,nk:0,sko:[],bad:0,zd:[],chat:[],bt:n}),bad=()=>{if(n-v.bt>15000){v.bad=Math.max(0,v.bad-Math.floor((n-v.bt)/15000));v.bt=n}if(++v.bad>=10)bhKick(cn,'sending impossible game data');return false};
+function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=performance.now(),v=cn.vt||(cn.vt={w:n,c:0,dmg:[],last:null,sko:[],bad:0,zd:[],chat:[],bt:n}),bad=()=>{if(n-v.bt>15000){v.bad=Math.max(0,v.bad-Math.floor((n-v.bt)/15000));v.bt=n}if(++v.bad>=10)bhKick(cn,'sending impossible game data');return false};
  if(n-v.w>1000){v.w=n;v.c=0}if(++v.c>150){if(v.c>700)bhKick(cn,'flooding the match');return false}
  if(d.id!==cn.peer||t==='dead'&&d.v!==cn.peer||t==='oi'&&d.out!==cn.peer)return bad();
  if(!['hi','bye','identity'].includes(t)&&!hasOwn(names,cn.peer))return false;
@@ -570,7 +571,7 @@ function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=
   v.deadAt=n;v.downRound=zq.r;v.last=null;
  }else if(t==='dead'){
   if(!run||over||mode==='Zombies'||v.deadAt!=null)return false;
-  v.deadAt=n;v.last=null;
+  v.deadAt=n;v.last=null;v.lunarRounds=0;
   const recent=recentDamage.get(cn.peer)?.get(d.by);
   recentDamage.delete(cn.peer);
   const attributed=mode!=='Zombies'&&recent&&n-recent.at<12000;
@@ -620,13 +621,22 @@ function hostVet(d,cn){if(!guestPacketTypes.has(d.t))return false;const t=d.t,n=
   }
   v.last={x,z,n};
  }
- else if(t==='nuke'){const r=board().find(row=>row.id===cn.peer);if(d.by!==cn.peer||!r||r.k<20||v.nk++>0)return bad()}
  else if(t==='sh'||t==='skx'){
   if(![d.x,d.y,d.z].every(value=>Number.isFinite(value)&&Math.abs(value)<1500)||
      t==='sh'&&(typeof d.w!=='string'||!hasOwn(W,d.w)))return bad();
-  if(d.w==='KEY'&&(mode!=='Zombies'||sel.map!==JUPITER_MAP||!zq?.jupiter?.owners.has(d.id)))return false;
+  if(d.w==='KEY'){
+   const jovian=mode==='Zombies'&&sel.map===JUPITER_MAP&&zq?.jupiter?.owners.has(d.id);
+   if(!jovian){
+    if(!lunarQuestActive()||!(v.lunarRounds>0)||v.deadAt!=null)return false;
+    v.lunarRounds--;
+   }
+  }
   if(t==='skx'&&d.fx!==undefined&&d.fx!=='precision'&&d.fx!=='guided'&&(d.fx!=='uav'||!netInteger(d.u)||!Number.isFinite(d.ry))&&
      (d.fx!=='chopper'||!streakChopperTypes.has(d.m)||!netInteger(d.u)||!Number.isFinite(d.ry)||!Number.isFinite(d.sc)||d.sc<=0||d.sc>2.2))return false;
+ }else if(t==='lunar-use'){
+  if(!lunarQuestActive()||!netInteger(d.node,lunarSecretSites.length-1)||v.deadAt!=null||
+     (v.lunarUseAt!=null&&n-v.lunarUseAt<250))return false;
+  v.lunarUseAt=n;
  }else if(t==='tdh'){
   if(!run||over||sel.map!==DERBY||v.deadAt!=null||!netInteger(d.i,2)||!netInteger(d.s)||!netInteger(d.d,400)||d.d<1)return false;
   v.truckHits=(v.truckHits||[]).filter(at=>n-at<1000);
@@ -793,7 +803,7 @@ setInterval(()=>{const n=performance.now();for(const c of conns)if(c.open){try{s
 function dropPeer(id){roomTickets.delete(id);roomReceived.delete(id);recentDamage.delete(id);const i=bots.findIndex(b=>b.net&&b.id==id);if(i>=0){S.remove(bots[i].m);bots.splice(i,1)}if(!hasOwn(names,id))return;if(run)feed(names[id]+' left');delete names[id];peerLooks.delete(id);if(partyActive)broadcastRoster();lobbyList()}
 var nmOf=k=>names[k]||(bots.find(b=>(b.hb||!b.net)&&('b'+b.i)==k)||{}).nm||'?';
 /* host-side scoring for kills made by someone other than the host's own hits */
-function credit(by){if(!isHost||mode=='Private')return;const kb=by==myId?P:bots.find(b=>(b.net?b.id:'b'+b.i)==by);if(!kb)return;const tm=kb===P?pTeam():kb.team;ts[tm]=(ts[tm]||0)+1;if(kb!==P)kb.k=(kb.k||0)+1}
+function credit(by){if(!isHost)return;if(mode=='Private'){skNukeCredit(by);return}const kb=by==myId?P:bots.find(b=>(b.net?b.id:'b'+b.i)==by);if(!kb)return;const tm=kb===P?pTeam():kb.team;ts[tm]=(ts[tm]||0)+1;if(kb!==P)kb.k=(kb.k||0)+1;skNukeCredit(by)}
 function announce(t,by,head){if(netOn&&isHost&&mode!='Private')netSend({t:'dead',v:'b'+t.i,by:by===P?myId:by.net?by.id:'b'+by.i,head:!!head})}
 function syncPuppets(l){
  const ids=new Set(l.map(row=>row[0]));
@@ -825,6 +835,7 @@ function hostChat(text,channel,sender){
  if(sender!==myId&&(channel==='all'||mpTeams[myId]===team))chatRecv(packet);
 }
 function onMsg(d,cn){
+ if(nukeFinale&&['s','b','hit','bh','dead','sh','bsh'].includes(d.t))return;
  if(isHost&&guestRelayTypes.has(d.t))fwd(d,cn);
  switch(d.t){
  case'oi':{const b=bots.find(q=>q.net&&q.id==d.out);if(b){b.out=1;b.al=0;b.m.visible=false;feed((names[d.out]||'A player')+' is out')}break}
@@ -901,22 +912,31 @@ function onMsg(d,cn){
  case's':{const b=bots.find(b=>b.net&&b.id==d.id);if(b){b.tx=d.x;b.ty=d.y;b.tz=d.z;if(mode==='Zombies'&&Math.abs(b.x-b.tx)>150){b.x=b.tx;b.y=b.ty;b.z=b.tz}b.yaw=d.yaw;if(d.w)setHeld(b,d.w,d.cm,d.at,mode==='Zombies'&&netInteger(d.ppap,3)?d.ppap:0);b.st=d.st||0;b.aj=d.aj||0;b.em=(d.em|0)>0&&(d.em|0)<=EMLEN.length?(d.em|0)-1:-1;b.pi=d.pi||0;b.poseRun=d.sp===1;b.poseAim=Number.isFinite(d.ads)?cl(d.ads,0,1):0;b.rlOn=!!d.r;b.knuckles=Number.isFinite(d.kn)&&d.kn>=0&&d.kn<3?d.kn:-1;b.zpts=d.p;b.dn=d.dn;if(mode==='Zombies'){b.reviveWant=d.rv;b.reviveFast=d.rf===1;b.reviveSeen=t0;}b.ji=d.ji===1;if(b.al&&!d.al)burst(V(b.x,1,b.z),16,0x3d6ad6,6,.8,.15);b.al=d.al}break}
  case'hit':{
   if(d.to!==myId||!run||P.dead||!Number.isFinite(d.d)||d.d<=0||
-     !SK.nk&&(d.d>300||!hitRateOK(d.bot!=null?'b'+d.bot:d.id,d.d)))break;
+     (d.d>300||!hitRateOK(d.bot!=null?'b'+d.bot:d.id,d.d)))break;
   const attacker=d.bot!=null?bots.find(b=>b.hb&&b.i===d.bot):bots.find(b=>b.net&&!b.hb&&b.id===d.id);
   lastAtk=d.bot!=null?'b'+d.bot:d.id;lastAttackHead=d.head===true;
   try{hurt(Math.min(d.d,10000),attacker,d.bullet===true)}finally{lastAtk='';lastAttackHead=false}
   break;
  }
  case'bh':if(isHost&&mode!='Private'){const t=bots.find(b=>!b.net&&b.i==d.i&&b.al),by=bots.find(b=>b.net&&b.id==d.id);if(t&&by)botHit(t,d.d,by,d.head===true)}break;
- case'dead':{const by=d.by;if(isHost)awardTeamAssists(d.v,by,names[d.v]);if(isHost&&mode=='Kill Confirmed')try{kcNetDeath(d)}catch(e){}if(by!=myId)feed(by?`${nmOf(by)} ▸ ${nmOf(d.v)}`:nmOf(d.v)+' died');
-  if(mode=='Private'){if(by)scores[by]=(scores[by]||0)+1}else if(isHost&&by)credit(by);
+ case'dead':{const by=d.by;if(isHost)nukeRuns.delete(d.v);if(isHost)awardTeamAssists(d.v,by,names[d.v]);if(isHost&&mode=='Kill Confirmed')try{kcNetDeath(d)}catch(e){}if(by!=myId)feed(by?`${nmOf(by)} ▸ ${nmOf(d.v)}`:nmOf(d.v)+' died');
+  if(mode=='Private'&&by)scores[by]=(scores[by]||0)+1;
+  if(isHost&&by)credit(by);
   if(by==myId&&d.v!=myId){kills++;const b=bots.find(b=>b.net&&b.id==d.v);if(b){const head=d.head===true;featKill(b,head);juiceKill(b,head)}}break}
  case'sh':{const b=bots.find(b=>b.net&&b.id==d.id);if(b&&b.al){const end=V(d.x,d.y,d.z);remoteShot(b,d.w,end,undefined,d.hand===1?1:0,mode==='Zombies'&&netInteger(d.ppap,3)?d.ppap:0);if(isHost&&mode==='Zombies'&&zq?.train)lonTrainImpact(d.id,end)}break}
  case'bsh':if(!isHost){const b=bots.find(b=>b.hb&&b.i==d.i);if(b&&b.al)remoteShot(b,d.w,V(d.x,d.y,d.z),b.team=='A'?0x62a8ff:0xff5a3a)}break;
  case'ob':if(typeof d.s==='string')obText=d.s.slice(0,180);break;case'chat':if(isHost)hostChat(d.m,d.ch,cn.peer);else if(cn.peer===hostPid)chatRecv(d);break;
  case'mark':if(isHost)shareSquadMark(d.point,cn.peer,cn);else if(cn.peer===hostPid)receiveSquadMark(d);break;
+ case'lunar-use':lunarUseFromGuest(d,cn);break;
+ case'lunar-state':if(!isHost&&lunarQuestActive()&&cn.peer===hostPid&&d.to===myId&&
+  netInteger(d.node,lunarSecretSites.length-1)&&netInteger(d.stage,lunarSecretSites.length))lunarQuestDisplay(d.stage,d.node);break;
  case'tdh':derbyNetDamage(d);break;case'tdx':if(!isHost&&cn.peer===hostPid)derbyNetExplosion(d);break;
- case'sko':skNetObjs(d);break;case'skh':skNetHit(d);break;case'skx':skNetFx(d);break;case'nuke':if(d.by!=myId&&run&&!over){if(isHost)NUKE_BY=d.by;skNukeSeq(d.by,0)}break;
+ case'sko':skNetObjs(d);break;case'skh':skNetHit(d);break;case'skx':skNetFx(d);break;case'nuke':
+  if(!isHost&&netPlayerId(d.by)&&(!teamMode()||netTeam(d.team)))skNukeSeq({by:d.by,name:onlineName(d.name),team:netTeam(d.team)});
+  break;
+ case'nuke-progress':
+  if(!isHost&&netInteger(d.count,NUKE_KILLS)&&!P.dead)nukeRuns.set(myId,d.count);
+  break;
  case'breach':if(!isHost&&cn.peer===hostPid)receiveBreachState(d);break;
  case'assist':if(!isHost&&run&&supportMode()&&cn.peer===hostPid&&netPlayerId(d.seat)&&netInteger(d.total))confirmTeamAssist(d.seat,d.total,onlineName(d.victim));break;
  case'kd':case'kg':try{kcNetRecv(d)}catch(e){}break;
@@ -931,6 +951,7 @@ function onMsg(d,cn){
   else if(netPlayerId(d.nk))w=d.nk===myId?'Victory':(names[d.nk]||'A player')+' wins';
   else if(w==='Victory'&&mode!=='Zombies')w=(names[d.id]||'Host')+' wins';
   netBd=vettedMatchBoard(d.bd);netSc=d.sc?netTeamScores(d.sc):null;
+  if(nukeFinale){if(d.nk===nukeFinale.by)nukeFinale.receivedEnd=true;break}
   if(w==='Victory'&&zq?.jupiter?.quest?.stage===JP.LAUNCH)break;
   endGame(w);
  }break;default:if(d.t&&d.t.length>1&&d.t[0]=='z')zNet(d,cn)}}
@@ -957,11 +978,11 @@ let netZGuide='normal';
 function beginNet(map,m,teams,guide=sel.zguide){netZGuide=guide==='directed'?'directed':'normal';if(window.SD_ENGINE_MOD)return;if(soloMode==null)soloMode=sel.mode;sel.map=map;sel.mode=m;mpTeams=teams;myTeam=teams[myId]||'A';netOn=1;net?.setMatchActive?.(true);scores={};document.body.classList.add('net');startGame();syncBackgroundMatch();for(const id in names)if(id!=myId)addNetBot(id,teams[id]);}
 function netShot(k,o,d,len,hand=0){netSend({t:'sh',w:k,hand,ppap:mode==='Zombies'?cw()?.pap||0:0,x:+(o.x+d.x*len).toFixed(1),y:+(o.y+d.y*len).toFixed(1),z:+(o.z+d.z*len).toFixed(1)})}
 function mpEnd(t){netSend({t:'end',w:t,ht:myTeam,nk:NUKE_BY||0,bd:board().map(r=>[r.id,r.nm,r.k,r.d,r.tm,r.operator,r.a,Boolean(r.bot)]),sc:teamMode()?(breachActive()?breach.score:mode=='Capture the Flag'?cs:mode=='Domination'||mode=='Hardpoint'?ds:mode=='Kill Confirmed'?kc:{A:ts.A||0,B:ts.B||0}):null})}
-function netTick(dt){if(!run)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',...(breachActive()?{br:breach.round}:{}),x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,...(mode==='Zombies'?{rv:zReviveIntent(),rf:zq?.perks.rev?1:0}:{}),st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
+function netTick(dt){if(!run||nukeFinale)return;nacc+=dt;if(nacc>.066){nacc=0;netSend({t:'s',...(breachActive()?{br:breach.round}:{}),x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+Math.atan2(Math.sin(yaw),Math.cos(yaw)).toFixed(2),al:P.dead?0:1,w:cw().k,cm:fpG.userData.camo||'',at:fpG.userData.attachments||[],r:rel>0?1:0,kn:mode==='Zombies'&&zq?.pap&&!zq.pap.mel?+zq.pap.t.toFixed(2):-1,ppap:mode==='Zombies'?cw()?.pap||0:0,p:zq?zq.pts:0,ji:jupiterIntroActive()?1:0,dn:zq&&zq.down?1:0,...(mode==='Zombies'?{rv:zReviveIntent(),rf:zq?.perks.rev?1:0}:{}),st:ST.slide>0?3:ST.dive>0?4:ST.prone?2:ST.crouch?1:0,aj:P.on||P.swimming?0:1,em:EMO.cur?EMO.cur.id+1:0,pi:+pitch.toFixed(2),ads:+ST.ads.toFixed(2),sp:ST.tac>0||(P.spr||0)>.55?1:0})}
  if(isHost&&mode!='Private'){bacc+=dt;if(bacc>.1){bacc=0;if(mode!='Zombies')netSend({t:'b',l:bots.filter(b=>!b.net).map(b=>[b.i,b.team,b.al?1:0,+b.x.toFixed(1),+b.z.toFixed(1),b.nm,b.wk,b.rl>0?1:0,+b.y.toFixed(2)])})}oacc+=dt;if(oacc>.25){oacc=0;netSend({t:'ob',s:$('#ob').textContent})}}
  const k=Math.min(1,dt*12);for(const b of bots)if(b.net){b.x+=(b.tx-b.x)*k;b.y+=(b.ty-b.y)*k;b.z+=(b.tz-b.z)*k;b.m.position.set(b.x,b.y,b.z);b.tyaw=b.yaw+Math.PI;if(!b.al&&b.ry==null)b.m.rotation.y=b.tyaw;const lie=mode=='Zombies'&&!b.al&&b.dn;if(!b.al){b.m.rotation.y=b.tyaw}const pp=b.pp||0,ry_=b.ry==null?b.tyaw:b.ry,sf=lie?0:pp*.85;b.m.rotation.x=lie?-1.5:pp*(b.st==4?1.05:1.45);b.m.position.set(b.x-Math.sin(ry_)*sf,b.y+(lie?.16:pp*(b.st==4?.55:.17)),b.z-Math.cos(ry_)*sf);b.m.visible=!!b.al||!!lie;b.hp=1e9}
  if(!isHost&&mode=='Domination')for(const z of zones)zoneVis(z);
- if(!isHost&&mode=='Capture the Flag')for(const f of flags){f.m.position.set(f.x,0,f.z);f.m.visible=f.byk!=myId}}
+ if(!isHost&&mode=='Capture the Flag')for(const f of flags){f.m.position.set(f.x,lunarObjectiveY(f.x,f.z),f.z);f.m.visible=f.byk!=myId}}
 function privTick(){const top=Math.max(0,...Object.values(scores));setObjectiveText(`Players only · You ${scores[myId]||0} · Top ${top} / 15`);for(const id in scores)if(scores[id]>=15){endGame(id==myId?'Victory':(names[id]||'A player')+' wins');return}}
 
 /* ===================== menu.js ===================== */
@@ -970,10 +991,17 @@ var vol=1,shk=1,ma=0,fovBase=80;var $$=q=>document.querySelectorAll(q);
 $('#pmode').innerHTML='<option value="Private">Free-for-all (players only)</option>'+Object.keys(MODES).filter(k=>k!='Zombies').map(k=>`<option>${k}</option>`).join('')+'<option value="?">Random mode</option>';
 for(const k in MAPS)if(!MAPS[k].zm)$('#pm').insertAdjacentHTML('beforeend',`<option>${k}</option>`);$('#pm').insertAdjacentHTML('beforeend','<option value="?">Random map</option>');
 try{$('#nm').value=localStorage.getItem('sdrill-name')||('Player'+(100+Math.random()*900|0))}catch(e){$('#nm').value='Player'+(100+Math.random()*900|0)}
+let profileIdentityReady=false,profileIdentityKey='';
 function profileHeading(){
- const name=$('#nm').value.trim()||'Player';
- $('#profile-name').textContent=name;$('#profile-initial').textContent=Array.from(name)[0].toUpperCase();
+ const name=$('#nm').value.trim()||'Player',identity=$('#profile-identity');
+ $('#profile-open').setAttribute('aria-label','Player profile for '+name);
+ if(!profileIdentityReady){identity.textContent=name;return}
+ const look=idrLocal(),key=JSON.stringify([name,look.card,look.emblem,look.layers,look.title]);
+ if(key===profileIdentityKey)return;
+ profileIdentityKey=key;
+ identity.innerHTML=idrPlate(look,name);
 }
+addEventListener('sd-ready',()=>{profileIdentityReady=true;profileHeading()},{once:true});
 function toggleProfile(open,focus=false){
  $('#prof').hidden=!open;$('#profile-open').setAttribute('aria-expanded',String(open));
  if(focus&&$('#menu').style.display==='block')$(open?'#nm':'#profile-open').focus();
@@ -994,7 +1022,9 @@ function showMenuPanel(page){
  if(page!=='queue')clearMatchSearch();
  if(page==='play')renderMatchSetup();
  if(page==='record')renderCombatRecord(app);
- const primary={play:playPanel(),record:playPanel(),queue:'lobby',priv:playPanel(),zguide:'zplay',ks:'load',cust:app==='zm'?'cust':'load'}[page]||page;
+ if(page==='passes')renderPasses();
+ if(page==='pass')passRender();
+ const primary={play:playPanel(),record:playPanel(),pass:'passes',queue:'lobby',priv:playPanel(),zguide:'zplay',ks:'load',cust:app==='zm'?'cust':'load'}[page]||page;
  $$('#menu .pn').forEach(p=>p.classList.toggle('on',p===panel));
  for(const item of $$('#nav button')){
   const active=item.dataset.p===primary&&item.classList.contains(app);
@@ -1023,6 +1053,7 @@ function menuBack(){
  if(!$('#prof').hidden){toggleProfile(false,true);return}
  const current=$('#menu .pn.on')?.id;
  if(current==='p-queue'){cancelMatchSearch();return}
+ if(current==='p-pass'){openMenuPanel('passes');return}
  if(current==='p-identity'&&$('#p-identity [data-idr-tab="creator"][aria-pressed="true"]')){
   $('#locker-category').value='emblems';$('#locker-category').dispatchEvent(new Event('change',{bubbles:true}));$('#locker-category').focus();return;
  }
@@ -1282,7 +1313,15 @@ function placeMultiplayerMarker(marker,x,z,icon,status,state){
  if(marker.style.transform!==transform)marker.style.transform=transform;
 }
 const mpReloadProgress=$('#mp-reload-progress'),mpReloadFill=mpReloadProgress.firstElementChild;
+const lunarUseHint=document.createElement('div');
+lunarUseHint.id='lunar-use-hint';lunarUseHint.hidden=true;$('#hud').append(lunarUseHint);
 function tickMultiplayerHud(camera){
+ const hint=camera===C?lunarQuestPrompt():'';
+ if(lunarUseHint.hidden===Boolean(hint))lunarUseHint.hidden=!hint;
+ if(hint){
+  const caption=R.xr.isPresenting||isTouch?hint:(usingPad?'X · ':'F · ')+hint;
+  if(lunarUseHint.textContent!==caption)lunarUseHint.textContent=caption;
+ }
  zRescueHud(camera);
  updateBreachHud();
  tickCombatCues();
@@ -1413,6 +1452,7 @@ $('#resume').onclick=()=>lockPtr();
 $('#aa2').onchange=e=>{AA=+e.target.value;$('#aa').value=e.target.value;saveSet()};$('#sn2').oninput=e=>{sens=+e.target.value;$('#sn').value=e.target.value;saveSet()};$('#sk').oninput=e=>shk=+e.target.value;
 function exitNetworkMatch(keepParty=false){
  if(sdGameRuntime?.leaveParty())return;
+ skNukeClear();
  run=0;over=1;paused=0;stopArenaLoops();document.exitPointerLock?.();hidePause();clearSquadMarks();zQuestResetCinema();
  if(practiceSession){
   delete MAPS[practiceName];sel.map=practiceSession.map;practiceSession=null;mode=sel.mode;
@@ -1664,7 +1704,7 @@ function clearLunarFinale(){
 
 function finStart(t,sc,nb,xp){if(t==='Victory'&&jovianFinishVictory(sc))return;podClear();fin=1;fs='vic';ft=0;fe=0;const w=t=='Victory',rows=finRows(),modeName=window.SD_MOD_SESSION?(modRules.name||mode):GG.on?'Gun Game':mode,mapName=MAPS[sel.map].modName||sel.map;finInfo={w,rows};
  $('#hud').style.display=$('#pause').style.display=$('#end').style.display='none';
- $('#fvt b').textContent=w?'Victory':'Defeat';$('#fvt span').textContent=t=='Victory'||t=='Defeat'?`${modeName} on ${mapName}`:t;
+ $('#fvt b').textContent=w?'Victory':'Defeat';$('#fvt span').textContent=NUKE_BY?'Match ended by nuke':t=='Victory'||t=='Defeat'?`${modeName} on ${mapName}`:t;
  const acc=shots?Math.round(hits/shots*100):0,tt=teamTxt();
  $('#fbd').innerHTML=`<h2>${w?'Victory':'Defeat'}</h2><p class="sub">${esc(modeName)} on ${esc(mapName)}${tt?' · '+tt:''}</p><table><thead><tr><th></th><th>Player</th><th>Kills</th><th>Deaths</th>${tt?'<th>Assists</th>':''}</tr></thead><tbody>${rows.map((r,i)=>`<tr class="${r.me?'me':''}"><td style="border-left-color:${TEAMC[r.tm]||'transparent'}">${i+1}</td><td>${idrBoardName(r,r.me?' (you)':'')}</td><td>${r.k}</td><td>${r.d==null?'–':r.d}</td>${tt?`<td>${r.a}</td>`:''}</tr>`).join('')}</tbody></table><p class="fs">${kills} kills · ${deaths} deaths · ${acc}% accuracy · Score ${sc}${esc(nb)}</p>${xp?`<p class="fs">${xp}</p>`:''}${canQueueNextMatch()?'<button id="fnext-match" class="big action-arrow" type="button">Find next match</button>':''}<button id="fcont" class="big alt">Continue</button><button id="fskip-board" class="big alt" type="button" aria-keyshortcuts="Escape">Skip podium</button>`;
  $('#fcont').onclick=()=>{if(fs=='board')finTo('toPod')};
@@ -1672,8 +1712,8 @@ function finStart(t,sc,nb,xp){if(t==='Victory'&&jovianFinishVictory(sc))return;p
  $('#fskip-board').onclick=skipPodium;
  if(t==='Draw'){$('#fvt b').textContent='Draw';$('#fbd h2').textContent='Draw'}
  const F=$('#fin');F.style.display='block';F.className='s-vic '+(w?'win':'lose');
- if(w&&sel.map==='Crash'){beginCrashFinale();F.classList.add('crash-finale')}
- if(sel.map===LUNAR_MAP){F.classList.add('lunar-finale');beginLunarFinale()}
+ if(!NUKE_BY&&w&&sel.map==='Crash'){beginCrashFinale();F.classList.add('crash-finale')}
+ if(!NUKE_BY&&sel.map===LUNAR_MAP){F.classList.add('lunar-finale');beginLunarFinale()}
  if(crashFinale||lunarFinale)return;
  if(w){beep(523,.18,'triangle',.08);setTimeout(()=>beep(659,.18,'triangle',.08),140);setTimeout(()=>beep(784,.4,'triangle',.08),280)}else{beep(330,.3,'sawtooth',.06);setTimeout(()=>beep(220,.5,'sawtooth',.06),260)}}
 function finTo(s){fs=s;fe=ft;const F=$('#fin'),k=finInfo&&finInfo.w?'win':'lose';F.className=({board:'s-board ',toPod:'s-board blk ',pod:'s-pod ',out:'s-pod blk '})[s]+k}
@@ -2274,7 +2314,7 @@ function actSteady(){if(ST.ads>.5){ST.steady=3;msg('Steady aim',.8)}}
 function actPing(){if(mode==='Zombies'&&P.dead)zCallRescue();else placeSquadMark()}
 function actNV(){ST.nv=!ST.nv;R.domElement.style.filter=ST.nv?'brightness(1.9) contrast(1.15) saturate(.4) sepia(1) hue-rotate(65deg)':'';const e=$('#nvo');if(e)e.style.display=ST.nv?'block':'none';msg('Night vision '+(ST.nv?'on':'off'),.8)}
 function actInv(){const w=wp.map(x=>x.n).join(' · ');msg(`${w}  |  Frags ${gc}  Flash ${ST.tN}`,2.5)}
-function actInteract(){if(mode==='Zombies'&&P.dead){zCallRescue();return}if(sdGameRuntime?.interact())return;if(window.SD_MOD_SESSION&&modObjectiveInteract())return;if(mode=='Zombies')zUse()}
+function actInteract(){if(mode==='Zombies'&&P.dead){zCallRescue();return}if(sdGameRuntime?.interact())return;if(window.SD_MOD_SESSION&&modObjectiveInteract())return;if(lunarUseLocal())return;if(mode=='Zombies')zUse()}
 function actSwapNext(){if(wp.length>1)swap((cur+1)%wp.length)}function actSwapPrev(){if(wp.length>1)swap((cur+wp.length-1)%wp.length)}
 function actSb(on){ST.sbOn=on;const e=$('#sbd');e.style.display=on?'block':'none';if(on){ST.sbT=0;drawSb()}}
 let tacticalHeldKey=null;
@@ -3407,7 +3447,6 @@ function detailHtml(){
  }
  if(s=='t'){const name=typeof tacName==='function'?tacName(1):'Flashbang';return `<div class="dh"><h3>${name||'None'}</h3></div><p class="dd">${name?'Press <kbd>Q</kbd> to use your tactical equipment.':'No tactical equipment equipped.'}</p><div class="dimg meleei">${name==='Flashbang'?IMG_T:name?oTag(name):''}</div>`}
  if(s=='l')return `<div class="dh"><h3>${L.g||'None'}</h3></div><p class="dd">${L.g?GR[L.g]?.t||'':'No grenade equipped.'}</p><div class="dimg meleei">${L.g?IMG_G[L.g]||oTag(L.g):''}</div><h4>Lethal equipment</h4><div class="row">${Object.keys(GR).map(k=>chip('g',k,k,GR[k].t,L.g==k)).join('')}</div>`;
- if(s=='q')return `<div class="dh"><h3>Presets</h3></div><div class="row">${Object.keys(PRE).map(k=>chip('preset',k,k,PD[k],0)).join('')}</div>`;
  if(s==='k')return `<div class="dh"><h3>Perks</h3></div><p class="dd">${L.pk.length} of 3 equipped</p><div class="row">${Object.keys(K).map(k=>chip('pk',k,k,K[k].t||K[k],L.pk.includes(k))).join('')}</div>`;
  return '';
 }
@@ -3510,7 +3549,7 @@ function ldRender(){
  const tabs=Array.from({length:6},(_,i)=>`<button type="button" class="lt ${LSL.cur===i?'on':''}" data-lt="${i}" aria-pressed="${LSL.cur===i}" aria-label="Loadout ${i+1}">${String(i+1).padStart(2,'0')}</button>`).join('');
  const primary=L.p==='SMG'&&L.pa.includes('Dual Wield')?'DS':L.p;
  const tabsData=[['p','Primary',W[primary]?.n||'None'],['s','Secondary',W[L.s]?.n||'None'],['me','Melee',MEL[melName()].n],
-  ['l','Lethal',L.g||'None'],['t','Tactical'],['f','Extra gear'],['k','Perks',L.pk.length+' / 3'],['q','Presets']];
+  ['l','Lethal',L.g||'None'],['t','Tactical'],['f','Extra gear'],['k','Perks',L.pk.length+' / 3']];
  if(typeof skSel==='function')tabsData.push(['ks','Killstreaks']);
  e.innerHTML=`<div class="arsenal">
   <header class="arsenal-header panel-head">
@@ -3834,6 +3873,7 @@ function idrLocal(){
  return look;
 }
 function idrCardProgress(id){
+ if(!window.SD_ENGINE_MOD&&christmasReward('card',id))return {unlocked:christmasOwns('card',id)};
  if(window.SD_ENGINE_MOD)return {unlocked:SpartanMod.profile.cosmetics.owned().cards?.includes(id)===true};
  const challenge=CHC.find(c=>c[5].includes(id));
  if(!challenge){
@@ -3848,7 +3888,7 @@ function idrCardProgress(id){
  };
 }
 function idrCommit(look){
- idrSaved=look;
+ idrSaved=look;profileHeading();
  let wrote=true;
  try{localStorage.setItem('sd-identity',JSON.stringify(look))}catch(e){wrote=false}
  if(net&&app==='mp'){
@@ -3951,7 +3991,7 @@ function idrRenderCards(){
  }).join('');
  return '<div class="idr-list-head"><h3>Calling cards</h3><button class="idr-button" data-idr-action="challenges">View challenges</button></div><div class="idr-card-grid">'+cards+'</div>';
 }
-function idrEmblemUnlocked(id){return !passRewardTier('emblem',id)||passOwns('emblem',id)}
+function idrEmblemUnlocked(id){return !(passRewardTier('emblem',id)||christmasReward('emblem',id))||passOwns('emblem',id)}
 function idrRenderEmblems(){
  const equipped=idrLocal().emblem;
  const presets=Object.entries(IDR_PRESETS).filter(([id])=>idrEmblemUnlocked(id));
@@ -4190,7 +4230,7 @@ function idrDrawEnd(event){
    idrLayer=Number(layer);idrEditor.tool='select';
    idrRender('[data-idr-layer="'+layer+'"]');
   }else if(action==='pass'){
-   const nav=$('#nav [data-p=pass]');nav.click();nav.focus();
+   const nav=$('#nav [data-p=passes]');nav.click();nav.focus();
   }else if(action==='challenges'){
    const nav=$('#nav [data-p=chal]');
    nav.click();nav.focus();
@@ -4470,14 +4510,71 @@ const PASS_EMOTES={
  10:{name:'Sparks',length:3.6,path:'<path d="M16 2v9m0 10v9M2 16h9m10 0h9M5 5l6 6m10 10 6 6M5 27l6-6m10-10 6-6"/>'}
 };
 
+const CHRISTMAS_PRICE=500,CHRISTMAS_XP=300;
+const CHRISTMAS_TRACK=[
+ {free:['card','snowpost'],premium:['card','midnightExpress']},
+ {free:['emblem','snowcrystal'],premium:['charm','hollyBell']},
+ {free:['charm','snowglobe'],premium:['tracer','ribbonSpark']},
+ {free:['camo','evergreen'],premium:['blueprint','candycane']},
+ {free:['title','snowDay'],premium:['emblem','christmasStar']},
+ {free:['card','silentWatch'],premium:['camo','giftwrap']},
+ {free:['operator','snowpatrol'],premium:['operator','northstarSanta']}
+];
+Object.assign(PASS_CHARMS,{
+ snowglobe:{name:'Snow Globe',color:0xa8e5ff},
+ hollyBell:{name:'Holly Jingle Bell',color:0xffc64b}
+});
+PASS_TITLES.snowDay={name:'Whiteout Courier'};
+PASS_TRACERS.ribbonSpark={name:'Gilded Ribbon',color:0xffbb56};
+Object.assign(PASS_FINISHES,{
+ evergreen:{name:'Evergreen',type:'camo',colors:['#234c3c','#182e2b','#a1c6b1'],pattern:6},
+ candycane:{name:'Candy Cane',type:'blueprint',weapon:'AR',colors:['#f7efe0','#c72541','#ffffff'],parts:['Quickdraw Grip']},
+ giftwrap:{name:'Gilded Gift Wrap',type:'camo',colors:['#702038','#381324','#f4cd76']}
+});
+Object.assign(IDR_CARDS,{
+ snowpost:{name:'Snow Post',ink:'#c8eaff',shade:'#365471',sceneArt:{
+  scene:'M0 50 64 34 105 50 147 26 186 46 225 36 275 45 320 24V60H0Z',
+  detail:'M0 53q48-15 103 0m13-35h6m-3-3v6m40-15h8m-4-4v8m150 8h6m-3-3v6m-159 19 4-6 7 4 3-7m75 30 61-4M220 50h52m-43-12h30m-24 0v13m14-13v13',
+  subject:'M224 36 249 14 279 37H271V54H228V37ZM234 41V50H242V41ZM254 41V54H264V41ZM270 20h5v12h-5Z M202 23 191 37H197L186 48H200V57H204V48H218L207 37H212Z'}},
+ silentWatch:{name:'Silent Watch',ink:'#b0e4da',shade:'#1f4351',sceneArt:{
+  scene:'M0 57 61 39 104 54 149 43 205 52 271 31 320 54V60H0Z',
+  detail:'M155 26l3-2m41-12 3-3m102 8 5-2M93 42 140 23l44 11 62-15 74 17',
+  subject:'M270 2a21 21 0 1 0 22 34A22 22 0 0 1 270 2Z M221 9l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z'}},
+ midnightExpress:{name:'Midnight Express',ink:'#ffd18a',shade:'#772536',sceneArt:{
+  scene:'M0 52 51 38 104 46 164 26 224 48 269 39 320 46V60H0Z',
+  detail:'M139 54h181m-168 4h167m-113-42q17-18 36-9m-28 13q20-12 31-10m-86 42v8m17-8v8m17-8v8m17-8v8m17-8v8m17-8v8m17-8v8m17-8v8m17-8v8M300 17v26m-4-26h9m-5 3h8',
+  subject:'M166 35H202V46H165ZM199 27h19v-5h23v9h9v-8h6v8h14v12h10l-7 7h-69V44h-5ZM223 26v8h11v-8ZM245 38h22v1h-22ZM211 45a5 5 0 1 0 0 10 5 5 0 1 0 0-10ZM230 45a5 5 0 1 0 0 10 5 5 0 1 0 0-10ZM250 45a5 5 0 1 0 0 10 5 5 0 1 0 0-10Z'}}
+});
+Object.assign(IDR_PRESETS,{
+ snowcrystal:{name:'Snow Crystal',layers:[[2,5,50,50,94,0,100],[4,6,50,50,89,0,100],...Array.from({length:6},(_,i)=>[1,0,50+Math.sin(i*Math.PI/3)*18,50-Math.cos(i*Math.PI/3)*18,29,i*60,100]),[2,6,50,50,17,0,100]]},
+ christmasStar:{name:'Star of Christmas',layers:[[0,4,50,50,96,0,100],[4,2,50,50,98,0,100],[5,3,50,47,85,36,100],[5,2,50,47,78,0,100],[5,0,50,47,30,0,100],[7,7,44,70,37,20,100],[7,7,56,70,37,155,100],[2,0,50,47,15,0,100]]}
+});
+function christmasWindow(date=new Date()){return date.getMonth()===11}
+function christmasAvailable(){return !window.SD_ENGINE_MOD&&!window.SD_MOD_SESSION&&christmasWindow()}
+function christmasTier(state=pass){return Math.floor((state.christmas?.xp||0)/CHRISTMAS_XP)}
+function christmasReward(type,id){
+ return CHRISTMAS_TRACK.some(({free,premium})=>[free,premium].some(([kind,key])=>kind===type&&key===id));
+}
+function christmasOwns(type,id){
+ return CHRISTMAS_TRACK.slice(0,christmasTier()).some(({free,premium})=>
+  free[0]===type&&free[1]===id||pass.christmas?.premium&&premium[0]===type&&premium[1]===id);
+}
+function addChristmasXp(draft,xp){
+ if(!christmasAvailable()||xp<=0)return draft;
+ const current=draft.christmas||{xp:0,premium:false};
+ draft.christmas={...current,xp:Math.min(CHRISTMAS_TRACK.length*CHRISTMAS_XP,current.xp+xp)};
+ return draft;
+}
+
 function passInteger(value,min,max){return Number.isInteger(value)?cl(value,min,max):min}
-const passNew=()=>({xp:0,bux:PASS_PRICE,premium:false,grants:0,operator:'recruit',emote:7,finish:'',charm:'',title:'',tracer:'',blueprints:{}});
+const passNew=()=>({xp:0,bux:PASS_PRICE,premium:false,grants:0,operator:'recruit',emote:7,finish:'',charm:'',title:'',tracer:'',blueprints:{},christmas:{xp:0,premium:false}});
 function passLoad(){
  try{
   const saved=JSON.parse(localStorage.getItem('sd-season-1'));
   if(!saved)return passNew();
   return {
    xp:passInteger(saved.xp,0,PASS_TRACK.length*PASS_XP),bux:passInteger(saved.bux,0,1000000),
+   christmas:{xp:passInteger(saved.christmas?.xp,0,CHRISTMAS_TRACK.length*CHRISTMAS_XP),premium:saved.christmas?.premium===true},
    premium:saved.premium===true,grants:passInteger(saved.grants,0,5),operator:operatorId(saved.operator),
    emote:passInteger(saved.emote,7,10),charm:idrExtra('charm',saved.charm),title:idrExtra('title',saved.title),tracer:idrExtra('tracer',saved.tracer),finish:typeof saved.finish==='string'?saved.finish:'',
    blueprints:saved.blueprints&&typeof saved.blueprints==='object'?saved.blueprints:{},
@@ -4492,7 +4589,7 @@ function passOwns(type,id){
   const owned=SpartanMod.profile.cosmetics.owned();
   return (owned[{card:'cards',emblem:'emblems',operator:'operators'}[type]]||owned.season?.[type])?.includes(id)===true;
  }
- return PASS_TRACK.some(({free,premium,bonus},tier)=>tier<passTier()&&
+ return christmasOwns(type,id)||PASS_TRACK.some(({free,premium,bonus},tier)=>tier<passTier()&&
   (free?.[0]===type&&free[1]===id||pass.premium&&[premium,...bonus].some(([kind,key])=>kind===type&&key===id)));
 }
 function passExtra(type){if(window.SD_ENGINE_MOD)return SpartanMod.profile.cosmetics.equipped()[type]||'';return passOwns(type,pass[type])?pass[type]:''}
@@ -4526,12 +4623,73 @@ function passFinishMatch(result){
  if(mode==='Zombies'||result==='Disconnected'||t0<15)return;
  const oldTier=passTier(),reward=25+(won?25:0);
  const earned=Math.min(500,70+Math.floor(t0/2)+kills*14+(won?75:0));
- const draft=passGrant({...pass,xp:Math.min(PASS_TRACK.length*PASS_XP,pass.xp+earned),bux:pass.bux+reward});
+ const draft=passGrant(addChristmasXp({...pass,xp:Math.min(PASS_TRACK.length*PASS_XP,pass.xp+earned),bux:pass.bux+reward},earned));
  if(!passSave(draft))return;
  MST.season={earned,reward,tiers:passTier()-oldTier};
 }
 $('#hsw').disabled=!!window.SD_SPLIT;
 const passMaterials=new Map();
+function christmasFinishArt(id,ctx,[base,shadow,accent]){
+ if(!['evergreen','candycane','giftwrap'].includes(id))return false;
+ const red=id==='candycane',gold=id==='giftwrap',side=128,random=MK.rnd(424177);
+ ctx.fillStyle=base;ctx.fillRect(0,0,side,side);
+ if(red){
+  ctx.save();ctx.translate(0,24);ctx.rotate(-.52);
+  for(let line=-4;line<8;line++){
+   const x=line*32;
+   ctx.fillStyle='#a51635';ctx.fillRect(x,-120,18,302);
+   ctx.fillStyle='#dc3e5c';ctx.fillRect(x+1,-120,4,302);
+   ctx.fillStyle='#78233c';ctx.fillRect(x+15,-120,3,302);
+   ctx.fillStyle='#dd9e5e';ctx.fillRect(x+22,-120,1.25,302);
+  }
+  ctx.restore();
+  ctx.fillStyle='#281c26';ctx.fillRect(0,1,side,5);ctx.fillRect(0,114,side,8);
+  ctx.fillStyle='#efbc71';for(let x=0;x<side;x+=4)ctx.fillRect(x,120,2,1);
+ }else if(gold){
+  for(let i=-1;i<5;i++){
+   const v=i*32;
+   ctx.fillStyle=shadow;ctx.fillRect(v,0,11,side);ctx.fillRect(0,v,side,11);
+   ctx.fillStyle='#9c4b60';ctx.fillRect(v+2,0,1,side);ctx.fillRect(0,v+2,side,1);
+  }
+  const points=(x,y,r)=>{
+   ctx.beginPath();
+   for(let i=0;i<16;i++){
+    const a=i*Math.PI/8,d=i%2?r*.23:i%4?r*.52:r;
+    if(i===0)ctx.moveTo(x+Math.cos(a)*d,y+Math.sin(a)*d);else ctx.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d);
+   }
+   ctx.closePath();
+  };
+  for(let y=20;y<side;y+=32)for(let x=20;x<side;x+=32){
+   ctx.fillStyle='#642639';points(x+.7,y+.8,8.7);ctx.fill();
+   const fill=ctx.createLinearGradient(x-5,y-6,x+5,y+6);
+   fill.addColorStop(0,accent);fill.addColorStop(.5,'#f5e1ad');fill.addColorStop(1,'#b58646');
+   ctx.fillStyle=fill;points(x,y,8.5);ctx.fill();
+  }
+ }else{
+  for(let y=-30;y<side+28;y+=26)for(let x=-28;x<side+28;x+=30){
+   ctx.save();ctx.translate(x+(y%4)*4,y);ctx.rotate(-.62+(x%5)*.16);
+   ctx.strokeStyle=shadow;ctx.lineWidth=2;
+   ctx.beginPath();ctx.moveTo(0,19);ctx.lineTo(0,-16);ctx.stroke();
+   for(let i=0;i<10;i++)for(const dir of [-1,1]){
+    const rise=i*3.1-13;
+    ctx.lineWidth=.75;
+    ctx.strokeStyle=i%3===0?accent:i%3===1?'#4e8770':'#2e6855';
+    ctx.beginPath();ctx.moveTo(0,rise);ctx.lineTo(dir*(5.8+random()*4.3),rise-7+random()*1.4);ctx.stroke();
+   }
+   ctx.restore();
+  }
+  for(let i=0;i<71;i++){
+   const a=random()*side,b=random()*side;
+   ctx.fillStyle=i%5===0?'#d6e4de':'#589180';ctx.fillRect(a,b,i%4===0?1.7:.75,.66);
+  }
+ }
+ for(let i=0;i<1600;i++){
+  ctx.fillStyle=i%3===0?'#ffffff09':'#120f1410';
+  ctx.fillRect(random()*side,random()*side,.57,.68);
+ }
+ return true;
+}
+
 function passCamoMaterial(k,name){
  if(typeof name!=='string'||!name.startsWith('pass/'))return;
  const id=name.slice(5),finish=hasOwn(PASS_FINISHES,id)&&PASS_FINISHES[id];
@@ -4541,6 +4699,12 @@ function passCamoMaterial(k,name){
   const g=cv.getContext('2d'),[base,shadow,accent]=finish.colors;
   g.fillStyle=base;g.fillRect(0,0,128,128);
   g.fillStyle=shadow;
+  if(christmasFinishArt(id,g,finish.colors)){
+   const texture=new THREE.CanvasTexture(cv);texture.anisotropy=4;
+   const material=new THREE.MeshLambertMaterial({map:texture,color:0xffffff});
+   passMaterials.set(id,material);
+   return material;
+  }
   if(id==='tideline'){
    for(let i=-1;i<9;i++){
     g.beginPath();g.moveTo(-4,i*18);g.bezierCurveTo(28,i*18-17,76,i*18+13,132,i*18-6);
@@ -4615,12 +4779,88 @@ function passArt(type,id,detail=false){
   case 'blueprint':return detail?studioMarkup(type,id):'<span class="pass-icon" aria-hidden="true">⌁</span>';
   case 'emote':return detail?studioMarkup(type,id):'<svg class="pass-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'+PASS_EMOTES[id].path+'</svg>';
   case 'charm':return detail?studioMarkup(type,id):'<span class="pass-icon" aria-hidden="true">◇</span>';
-  case 'title':return '<span class="pass-title-art">✦ '+PASS_TITLES[id].name+'</span>';
-  case 'tracer':return '<span class="pass-tracer-art" style="--pass-tracer:#'+PASS_TRACERS[id].color.toString(16)+'"></span>';
+  case 'title':return id==='snowDay'?'<span class="pass-title-art courier-title">'+PASS_TITLES[id].name+'</span>':'<span class="pass-title-art">✦ '+PASS_TITLES[id].name+'</span>';
+  case 'tracer':return '<span class="pass-tracer-art'+(id==='ribbonSpark'?' christmas-tracer':'')+'" style="--pass-tracer:#'+PASS_TRACERS[id].color.toString(16)+'"></span>';
   case 'bux':return '<span class="pass-icon pass-coin" aria-hidden="true">M</span>';
  }
 }
+let christmasView=false,christmasPick=6,christmasLane='premium',christmasVisible=christmasAvailable();
+function renderPasses(){
+ const section=$('#p-passes'),focused=section.contains(document.activeElement)?document.activeElement.dataset.passDestination:null;
+ const choices=[['battle','Battle Pass','Season 01']];
+ if(christmasAvailable())choices.push(['christmas','Christmas Mini-Pass','December 1–31']);
+ section.innerHTML=`<header class="panel-head"><h2 id="passes-title">Passes</h2></header>
+  <div class="pass-choices">${choices.map(([route,name,subtitle])=>`<button type="button" class="pass-choice" data-pass-destination="${route}">
+   <canvas class="pass-choice-art" data-pass-artwork="${route}" width="880" height="490" aria-hidden="true"></canvas>
+   <span class="pass-choice-copy"><small>${subtitle}</small><strong>${name}</strong></span>
+   <span class="pass-choice-arrow" aria-hidden="true">›</span>
+  </button>`).join('')}</div>`;
+ if(focused)section.querySelector('[data-pass-destination="'+focused+'"]')?.focus({preventScroll:true});
+}
+$('#p-passes').addEventListener('click',event=>{
+ const button=event.target.closest('[data-pass-destination]');
+ if(!button)return;
+ const destination=button.dataset.passDestination;
+ if(destination==='christmas'&&!christmasAvailable()){renderPasses();return}
+ christmasView=destination==='christmas';
+ openMenuPanel('pass');
+});
+function christmasRender(focus){
+ if(!christmasAvailable()){christmasView=false;return passRender()}
+ const section=$('#p-pass'),tier=christmasTier(),state=pass.christmas||{xp:0,premium:false};
+ const [kind,id]=CHRISTMAS_TRACK[christmasPick][christmasLane];
+ const name=passName(kind,id),unlocked=christmasOwns(kind,id),scroll=section.scrollTop;
+ const oldTrack=section.querySelector('.pass-track')?.scrollLeft||0;
+ const status=unlocked?'Unlocked in Locker':christmasLane==='premium'&&!state.premium?'Premium reward':'Locked';
+ const progress=tier===CHRISTMAS_TRACK.length?CHRISTMAS_XP:state.xp%CHRISTMAS_XP;
+ function reward([type,key],i,lane){
+  const owned=christmasOwns(type,key),selected=christmasPick===i&&christmasLane===lane;
+  const art=['blueprint','charm','camo'].includes(type)?
+   `<canvas data-christmas-thumb="${type}" data-christmas-item="${key}" width="148" height="66" aria-hidden="true"></canvas>`:passArt(type,key);
+  return `<button class="pass-reward ${lane}${owned?' owned':''}" data-christmas-tier="${i}" data-christmas-lane="${lane}" aria-pressed="${selected}"
+    aria-label="${lane==='premium'?'Premium':'Free'} tier ${i+1}, ${passName(type,key)}${owned?', unlocked':''}">
+    <span class="reward-art">${art}</span><b>${passName(type,key)}</b>${owned?'<small aria-hidden="true">✓</small>':''}</button>`;
+ }
+ section.innerHTML=`<div class="christmas-pass">
+  <header class="panel-head christmas-heading">
+   <div><button type="button" class="text-button back-link" data-panel="passes">Back to Passes</button><h2>Christmas Mini-Pass</h2><p>December 1–31</p></div>
+   <div class="pass-wallet"><div><span>Mehrbod Bux</span><strong>${pass.bux.toLocaleString()}</strong></div>
+    <button class="big" data-christmas-buy${state.premium||pass.bux<CHRISTMAS_PRICE?' disabled':''}>
+     ${state.premium?'Premium active':'Unlock Premium · 500 Bux'}</button></div>
+  </header>
+  <div class="christmas-reward-preview">
+   <canvas class="christmas-depot-art" data-pass-artwork="depot" width="880" height="490" aria-hidden="true"></canvas>
+   <div class="christmas-preview-copy">
+    <p>Tier ${christmasPick+1} · ${christmasLane==='premium'?'Premium':'Free'} · ${PASS_TYPE[kind]}</p>
+    <h3>${name}</h3><span>${status}</span>
+    <div class="pass-progress"><div><b>Tier ${tier} / 7</b><small>${tier===7?'Pass complete':progress+' / '+CHRISTMAS_XP+' XP'}</small></div>
+     <progress aria-label="XP to next Christmas tier" value="${progress}" max="${CHRISTMAS_XP}"></progress></div>
+   </div>
+   <div class="christmas-preview-art">${passArt(kind,id,true)}</div>
+  </div>
+  <div class="pass-board christmas-board">
+   <div class="pass-lanes" aria-hidden="true"><span>Tier</span><b>Free</b><b>Premium</b></div>
+   <ol class="pass-track">${CHRISTMAS_TRACK.map(({free,premium},i)=>`<li class="${i<tier?'complete':''}"><b class="pass-tier">${i+1}</b>${reward(free,i,'free')}${reward(premium,i,'premium')}</li>`).join('')}</ol>
+  </div>
+  <p class="christmas-earn">Earn XP in Multiplayer matches and completed Stormfront missions.</p><p id="pass-note" role="status"></p>
+ </div>`;
+ section.scrollTop=scroll;
+ section.querySelector('.pass-track').scrollLeft=oldTrack;
+ if(focus)section.querySelector(focus)?.focus({preventScroll:true});
+}
+function refreshChristmasAvailability(){
+ const available=christmasAvailable();
+ if(available===christmasVisible)return;
+ christmasVisible=available;
+ if($('#p-pass').classList.contains('on')&&christmasView&&!available){christmasView=false;openMenuPanel('passes')}
+ else if($('#p-passes').classList.contains('on'))renderPasses();
+}
+setInterval(refreshChristmasAvailability,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshChristmasAvailability()});
+
 function passRender(focus){
+ if(christmasView&&christmasAvailable())return christmasRender(focus);
+ christmasView=false;
  const tier=passTier(),pos=pass.xp%PASS_XP,total=PASS_TRACK.length,pages=Math.ceil(total/PASS_PAGE_SIZE),start=passPage*PASS_PAGE_SIZE;
  const [type,id]=PASS_TRACK[passPick][passLane],earned=tier>passPick,ready=earned&&(passLane==='free'||pass.premium);
  const capstone=passPick===99&&passLane==='premium';
@@ -4635,7 +4875,7 @@ function passRender(focus){
    <span class="reward-art">${passArt(type,id)}</span><b>${passName(type,id)}</b>${ready?'<small aria-hidden="true">✓</small>':''}</button>`;
  }
  const section=$('#p-pass'),scroll=section.scrollTop,trackScroll=section.querySelector('.pass-track')?.scrollLeft||0;
- section.innerHTML=`<header class="panel-head pass-header"><div><p class="eyebrow">Season 01</p><h2>Battle Pass</h2></div>
+ section.innerHTML=`<header class="panel-head pass-header"><div><button type="button" class="text-button back-link" data-panel="passes">Back to Passes</button><p class="eyebrow">Season 01</p><h2>Battle Pass</h2></div>
   <div class="pass-wallet"><div><span>Mehrbod Bux</span><strong>${pass.bux.toLocaleString()}</strong></div>
   <button class="big${pass.premium?' alt':''}" data-pass-buy${pass.premium||pass.bux<PASS_PRICE?' disabled':''}>${pass.premium?'Premium active':'Unlock Premium · 1,000'}</button></div></header>
   <div class="pass-preview${capstone?' pass-capstone':''}"${capstone?' data-map-art="Dry Dock"':''}><div class="pass-preview-art">${passArt(type,id,true)}</div>
@@ -4721,10 +4961,23 @@ function passEquip(type,key){
  idrRender('[data-gear="'+type+'"][data-gear-id="'+id+'"]');
  $('#idr-status').textContent='Locker updated.';
 }
-$('#nav [data-p=pass]').addEventListener('click',()=>passRender());
 $('#p-pass').addEventListener('click',event=>{
  const button=event.target.closest('button');
  if(!button||button.disabled)return;
+ if(christmasView){
+  if(!christmasAvailable()){christmasView=false;openMenuPanel('passes');return}
+  if(button.dataset.christmasTier!==undefined){
+   christmasPick=Number(button.dataset.christmasTier);christmasLane=button.dataset.christmasLane;
+   christmasRender('[data-christmas-tier="'+christmasPick+'"][data-christmas-lane="'+christmasLane+'"]');
+  }else if(button.hasAttribute('data-christmas-buy')){
+   pass=passLoad();
+   if(pass.christmas.premium||pass.bux<CHRISTMAS_PRICE){christmasRender();return}
+   const draft={...pass,bux:pass.bux-CHRISTMAS_PRICE,christmas:{...pass.christmas,premium:true}};
+   if(passSave(draft)){christmasRender();$('#pass-note').textContent='Premium unlocked.'}
+   else $('#pass-note').textContent='Browser storage is unavailable.';
+  }
+  return;
+ }
  if(button.dataset.passTier!==undefined){
   passPick=Number(button.dataset.passTier);passLane=button.dataset.passLane;
   passRender('[data-pass-tier="'+passPick+'"][data-pass-lane="'+passLane+'"]');
@@ -5112,7 +5365,216 @@ function studioThumbnail(thumb){
  thumb.getContext('2d').drawImage(source,0,0);
  thumb.dataset.rendered='1';
 }
+/* Authored display props. The pass buttons use stills rendered by the game. */
+const passArtworkCache=new Map();
+let passArtworkStage=null;
+function passPropBox(root,material,x,y,z,w,h,d){
+ const mesh=new THREE.Mesh(bg,material);
+ mesh.position.set(x,y,z);mesh.scale.set(w,h,d);root.add(mesh);
+ return mesh;
+}
+function passPropMesh(root,geometry,material,x,y,z){
+ const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);root.add(mesh);return mesh;
+}
+function passPropRing(root,material,x,y,z,r,t){
+ return passPropMesh(root,new THREE.TorusGeometry(r,t,9,64),material,x,y,z);
+}
+function passPropMaterials(){
+ const metal=(color,roughness=.45,metalness=.43)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+ const light=(color)=>new THREE.MeshBasicMaterial({color});
+ return {
+  bronze:metal(0xa9673a,.33,.54),gold:metal(0xe1a653,.30,.56),steel:metal(0x485262,.42,.53),
+  dark:metal(0x171c25,.53,.40),coal:metal(0x222a2e),pine:metal(0x1f4338,.78,.05),
+  red:metal(0x8d3039,.58,.12),snow:metal(0xc2d4dc,.94,.02),black:metal(0x171916),
+  lit:light(0xffc77b),ice:light(0x9ed9ea),ember:light(0xe89357)
+ };
+}
+function passMedallion(root,m){
+ const badge=new THREE.Group();badge.position.set(1.32,1.22,.20);badge.rotation.set(.06,-.28,-.19);root.add(badge);
+ const outline=[[-.80,.48],[0,.88],[.80,.48],[.74,-.45],[0,-.91],[-.74,-.45]];
+ const forge=(points,depth,material,z)=>{
+  const shape=new THREE.Shape();points.forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y));shape.closePath();
+  return passPropMesh(badge,new THREE.ExtrudeGeometry(shape,{steps:1,depth,bevelEnabled:true,bevelThickness:.028,bevelSize:.028,bevelSegments:2}),material,0,0,z);
+ };
+ forge(outline,.12,m.dark,0);
+ forge(outline.map(([x,y])=>[x*.96,y*.96]),.051,m.bronze,.109);
+ forge(outline.map(([x,y])=>[x*.89,y*.89]),.034,m.steel,.16);
+ forge(outline.map(([x,y])=>[x*.79,y*.79]),.025,m.dark,.193);
+ for(const y of [-.35,-.015,.32]){
+  const line=[[-.55,y-.12],[0,y+.18],[.55,y-.12],[.55,y-.27],[0,y+.015],[-.55,y-.27]];
+  forge(line,.055,m.bronze,.23);forge(line.map(([x,a])=>[x*.91,(a-y)*.58+y+.026]),.012,m.gold,.288);
+ }
+ for(const [x,y] of outline){
+  const bolt=passPropMesh(badge,new THREE.CylinderGeometry(.036,.043,.035,6),m.steel,x*.92,y*.92,.195);
+  bolt.rotation.x=Math.PI/2;
+ }
+ for(const s of [-1,1]){
+  passPropBox(badge,m.ember,s*.522,.504,.245,.087,.013,.022).rotation.z=-s*.50;
+  passPropBox(badge,m.ember,s*.533,-.50,.246,.085,.013,.022).rotation.z=s*.51;
+ }
+ for(let i=0;i<13;i++){
+  const a=i*.48;
+  passPropBox(badge,m.dark,Math.sin(a)*.62,Math.cos(a)*.691,.245,.037,.008,.009).rotation.z=-a;
+ }
+}
+function passArmoryStage(root,m){
+ passPropBox(root,m.coal,0,-.12,0,24,.20,18);
+ passPropBox(root,m.dark,0,2,-3.9,20,6,.35);
+ for(let i=-5;i<6;i++){
+  const x=i*1.33;
+  passPropBox(root,m.steel,x,2,-3.70,.18,5.5,.13);
+  passPropBox(root,m.bronze,x,1.8,-3.605,.055,1.53,.041);
+ }
+ for(const y of [.52,3.35])passPropBox(root,m.steel,0,y,-3.55,20,.13,.22);
+ for(const x of [-2.9,3.8]){
+  passPropBox(root,m.dark,x,.48,-1.55,1.58,.94,1.28);
+  for(const dx of [-.60,.60])passPropBox(root,m.bronze,x+dx,.47,-.895,.083,.73,.041);
+  passPropBox(root,m.coal,x,.96,-1.55,1.62,.10,1.31);
+ }
+ passPropBox(root,m.dark,1.18,.25,.15,2.8,.46,1.6);
+ passPropBox(root,m.steel,1.18,.51,.15,2.81,.085,1.62);
+ for(const x of [.21,2.15])passPropBox(root,m.bronze,x,.29,.973,.11,.33,.032);
+ for(const x of [-2.3,3.32]){
+  passPropBox(root,m.ember,x,2.65,-3.455,.36,.036,.050);
+  const lamp=new THREE.PointLight(0xff8443,1.6,7,1.5);lamp.position.set(x,2.68,-3.12);root.add(lamp);
+ }
+ passMedallion(root,m);
+}
+function passPine(root,m,x,y,z,size){
+ const fir=new THREE.Group();fir.position.set(x,y,z);fir.scale.setScalar(size);root.add(fir);
+ passPropMesh(fir,new THREE.CylinderGeometry(.07,.13,.98,7),m.black,0,.43,0);
+ for(let i=0;i<5;i++){
+  const width=.66-i*.109,height=.64-i*.057,cy=.66+i*.32;
+  const layer=passPropMesh(fir,new THREE.ConeGeometry(width,height,9),m.pine,0,cy,0);
+  layer.rotation.y=i*.89;
+  passPropMesh(fir,new THREE.ConeGeometry(width*.69,height*.55,9),m.snow,.021,cy+height*.23,.017).rotation.y=layer.rotation.y-.18;
+ }
+}
+function passWinterDepot(root,m){
+ passPropBox(root,m.snow,0,-.17,0,24,.30,18);
+ passPropBox(root,m.pine,0,1.9,-3.9,12,3.80,.31);
+ for(let i=-5;i<=5;i++)passPropBox(root,m.coal,i*1.23,1.9,-3.708,.077,3.89,.070);
+ passPropBox(root,m.dark,0,.30,-3.72,12.3,.32,.14);
+ for(const x of [-2.9,2.9]){
+  passPropBox(root,m.dark,x,1.83,-3.711,1.43,1.49,.15);
+  for(const dx of [-.26,.26])for(const dy of [-.27,.27])
+   passPropBox(root,m.lit,x+dx,1.83+dy,-3.62,.46,.47,.036);
+  const light=new THREE.PointLight(0xffa04a,2.1,8,1.42);
+  light.position.set(x,1.81,-2.94);root.add(light);
+ }
+ passPropBox(root,m.dark,0,3.82,-3.35,12.3,.23,2.06);
+ passPropBox(root,m.snow,0,3.991,-3.38,12.4,.13,2.13);
+ for(let i=-11;i<=11;i++){
+  const y=2.73+Math.abs(i)*.028;
+  passPropMesh(root,new THREE.SphereGeometry(.050,8,6),i%3===0?m.ice:m.lit,i*.43,y,-3.50);
+  if(i<11)passPropBox(root,m.black,i*.43+.215,y+.01,-3.52,.44,.019,.025).rotation.z=i<0?-.064:.064;
+ }
+ for(const z of [-1.73,-2.09]){
+  passPropBox(root,m.steel,0,-.002,z,22,.075,.042);
+ }
+ for(let x=-6;x<7;x+=.55)passPropBox(root,m.black,x,-.025,-1.92,.22,.05,.79);
+ for(const [x,z,s] of [[-3.37,-1.92,1.18],[3.76,-2.23,1.25],[4.55,-2.92,.85],[-4.62,-3.1,1.11]])passPine(root,m,x,.01,z,s);
+}
+function passWinterChest(root,m){
+ const crate=new THREE.Group();root.add(crate);
+ crate.position.set(1.32,.04,.56);crate.rotation.y=-.19;
+ passPropBox(crate,m.dark,0,.29,0,1.93,.57,1.09);
+ passPropBox(crate,m.pine,0,.55,0,1.96,.13,1.11);
+ for(const x of [-.77,.77]){
+  passPropBox(crate,m.bronze,x,.48,.565,.11,.17,.038);
+  passPropBox(crate,m.gold,x,.39,.583,.098,.07,.020);
+ }
+ for(const x of [-.49,.49])passPropBox(crate,m.red,x,.63,0,.145,.025,1.09);
+ const bell=passCharmModel('hollyBell');
+ bell.scale.setScalar(22);bell.position.set(.13,1.95,.03);bell.rotation.set(.07,-.21,-.32);crate.add(bell);
+ const pad=passPropMesh(crate,new THREE.CylinderGeometry(.385,.43,.12,10),m.bronze,.02,.68,0);
+ pad.rotation.y=.17;
+ for(const x of [-.98,.80])passPine(crate,m,x,.56,-.31,.24);
+}
+function makePassArtwork(id){
+ const scene=new THREE.Scene(),root=new THREE.Group(),m=passPropMaterials();
+ const winter=id!=='battle';
+ scene.background=new THREE.Color(winter?0x223832:0x202831);
+ scene.fog=new THREE.FogExp2(winter?0x223832:0x263036,winter?.057:.043);
+ const hemi=new THREE.HemisphereLight(winter?0xc8e3ff:0xe0e5ef,0x4b403a,.85);
+ const key=new THREE.DirectionalLight(winter?0xffddb2:0xffb27c,1.95);
+ const edge=new THREE.DirectionalLight(winter?0xa1d9ff:0x9ecdf1,1.32);
+ key.position.set(4,5.1,3.6);edge.position.set(-3,2.2,-2.2);
+ scene.add(root,hemi,key,edge);
+ if(winter){
+  passWinterDepot(root,m);
+  if(id==='christmas')passWinterChest(root,m);
+  const random=MK.rnd(49207),data=[];
+  for(let i=0;i<188;i++)data.push((random()-.5)*15,random()*4.2,random()*5-2);
+  const field=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(data,3));
+  root.add(new THREE.Points(field,new THREE.PointsMaterial({color:0xe6f2ff,size:.031,transparent:true,opacity:.53})));
+ }else passArmoryStage(root,m);
+ return scene;
+}
+function renderPassArtwork(canvas){
+ const id=canvas.dataset.passArtwork;
+ let source=passArtworkCache.get(id);
+ if(!source){
+  const renderer=previewRenderer(880,490),shadows=renderer.shadowMap.enabled;
+  const camera=new THREE.PerspectiveCamera(39,880/490,.04,35);
+  camera.position.set(.13,1.97,5.8);camera.lookAt(.13,1.11,0);
+  const scene=makePassArtwork(id);
+  renderer.shadowMap.enabled=false;
+  try{
+   renderer.render(scene,camera);
+   source=document.createElement('canvas');source.width=880;source.height=490;
+   source.getContext('2d').drawImage(renderer.domElement,0,0);
+   passArtworkCache.set(id,source);
+  }finally{
+   renderer.shadowMap.enabled=shadows;
+   const materials=new Set();
+   scene.traverse(part=>{
+    if(part.geometry&&part.geometry!==bg&&!part.userData.charm)part.geometry.dispose();
+    if(part.material&&!part.userData.charm)materials.add(part.material);
+   });
+   for(const material of materials)material.dispose();
+  }
+ }
+ canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+ canvas.dataset.rendered='1';
+}
+function renderChristmasRewardThumb(canvas){
+ const {christmasThumb:type,christmasItem:id}=canvas.dataset;
+ const token=type+'|'+id;
+ let source=passArtworkCache.get(token);
+ if(!source){
+  const finish=PASS_FINISHES[id];
+  if(type==='camo'){
+   source=passCamoMaterial('AR','pass/'+id).map.image;
+  }else{
+   if(!passArtworkStage){
+    const scene=new THREE.Scene(),key=new THREE.DirectionalLight(0xffe6c2,1.42),rim=new THREE.DirectionalLight(0xb4d8ff,1.18);
+    key.position.set(4,3,4);rim.position.set(-2,1.5,-3);
+    scene.add(new THREE.HemisphereLight(0xffedd8,0x3c343a,1.03),key,rim);
+    passArtworkStage={scene,camera:new THREE.PerspectiveCamera(31,canvas.width/canvas.height,.001,14)};
+   }
+   const {scene,camera}=passArtworkStage,renderer=previewRenderer(canvas.width*2,canvas.height*2),shadows=renderer.shadowMap.enabled;
+   const item=type==='charm'?passCharmModel(id):previewGun(finish.weapon,finish.parts,passCamoMaterial(finish.weapon,'pass/'+id));
+   const bounds=new THREE.Box3().setFromObject(item),sphere=bounds.getBoundingSphere(new THREE.Sphere());
+   const pivot=new THREE.Group();item.position.sub(sphere.center);pivot.add(item);
+   const distance=sphere.radius*(type==='charm'?3.36:2.52);
+   camera.position.set(distance, distance*.16, distance*(type==='charm'?.63:.26));camera.lookAt(0,0,0);
+   scene.add(pivot);renderer.shadowMap.enabled=false;
+   try{
+    renderer.render(scene,camera);source=document.createElement('canvas');source.width=canvas.width;source.height=canvas.height;
+    source.getContext('2d').drawImage(renderer.domElement,0,0,source.width,source.height);
+   }finally{scene.remove(pivot);renderer.shadowMap.enabled=shadows}
+  }
+  passArtworkCache.set(token,source);
+ }
+ canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);canvas.dataset.rendered='1';
+}
+
 function studioFrame(now,pane){
+ const passArtCanvas=pane.querySelector('canvas[data-pass-artwork]:not([data-rendered]),canvas[data-christmas-thumb]:not([data-rendered])');
+ if(passArtCanvas)try{
+  if(passArtCanvas.dataset.passArtwork)renderPassArtwork(passArtCanvas);else renderChristmasRewardThumb(passArtCanvas);
+ }catch(error){passArtCanvas.dataset.rendered='unavailable';console.warn('Pass artwork preview',error)}
  const canvas=pane.id==='p-lobby'?$('#lobby-canvas'):pane.querySelector('[data-studio]');
  const thumb=pane.querySelector('[data-operator-thumb]:not([data-rendered])');
  if(thumb&&!studio.failed){
@@ -5196,9 +5658,11 @@ let lobbyStudioKey='';
 function lobbyStageRender(){
  const section=$('#p-lobby');
  if(!section.classList.contains('on')||app!=='mp')return;
+ profileHeading();
  const focus=section.contains(document.activeElement)?document.activeElement.dataset.lobby:null;
  chRoll();
  const players=lobbySeats(),daily=chActive().d,done=daily.filter(([id])=>CHST.done['d:'+id]).length;
+ const teammateCards=players.slice(1).map(player=>idrPlate(idrRead(player.look),player.nm,'In party')).join('');
  lobbyStudioKey=players.map(p=>operatorId(p.look.operator)).join('|');
  const privateLobby=!!net&&!partyActive,peerCount=Object.keys(names).length;
  const selectedMode=privateLobby&&isHost?$('#pmode').value:sel.rm?'Random mode':sel.mode;
@@ -5222,12 +5686,12 @@ function lobbyStageRender(){
    <button class="mp-private-command" data-lobby="play"><strong>Match setup</strong><span>${esc(title)} · ${esc(arena)}</span><span aria-hidden="true">›</span></button>
    <button class="mp-private-command" data-lobby="priv"><strong>Private match</strong><span>${partyActive?'Choose mode, map and bots':'Play with friends or split screen'}</span><span aria-hidden="true">›</span></button>
   </div>
-  <div class="mp-front-roster">${players.map((p,i)=>idrPlate(idrRead(p.look),p.nm,i===0?'You':'In party')).join('')}</div>
+  ${teammateCards?`<div class="mp-front-roster">${teammateCards}</div>`:''}
  </div>
  <div class="mp-front-foot">
   <button data-lobby="record">Combat record</button>
   <button data-lobby="chal">Daily challenges <span>${done}/${daily.length}</span></button>
-  <button data-lobby="pass">Battle Pass <span>Tier ${passTier()}</span></button>
+  <button data-lobby="passes">Passes</button>
  </div>`:`<div class="lobby-summary">
   <div class="deploy-copy"><div class="mode-label"><i></i> ${label}</div>
    <h2>${esc(waiting&&privateLobby?'Private match':title)}</h2>
@@ -5235,7 +5699,7 @@ function lobbyStageRender(){
    <div class="deploy-actions"><button class="big action-arrow" data-initial-focus data-lobby="deploy"${waiting||privateLobby&&peerCount<2?' disabled':''}>${action}</button>
    <button class="big alt" data-lobby="${privateLobby?'priv':'play'}">${privateLobby?'Lobby settings':'Match setup'}</button></div>
   </div>
-  <div class="lobby-roster">${players.map((p,i)=>idrPlate(idrRead(p.look),p.nm,i===0?'You':'In party')).join('')}</div>
+  ${teammateCards?`<div class="lobby-roster">${teammateCards}</div>`:''}
  </div>
  <div class="mp-brief">
   <button class="mp-brief-map" data-lobby="${privateLobby?'priv':'play'}" data-map-art="${esc(stageMap)}">
@@ -5449,8 +5913,9 @@ function stormfrontEarn(reward){
  pass=passLoad();
  if(!pass.stormfrontRewards?.includes(reward.id)){
   const receipts=[...(pass.stormfrontRewards||[]),reward.id].slice(-30);
-  passSave(passGrant({...pass,stormfrontRewards:receipts,
-   xp:Math.min(PASS_TRACK.length*PASS_XP,pass.xp+credits(reward.seasonXp)),bux:pass.bux+credits(reward.bux)}));
+  const earned=credits(reward.seasonXp);
+  passSave(passGrant(addChristmasXp({...pass,stormfrontRewards:receipts,
+   xp:Math.min(PASS_TRACK.length*PASS_XP,pass.xp+earned),bux:pass.bux+credits(reward.bux)},earned)));
  }
  return stormfrontRank();
 }
@@ -5552,6 +6017,7 @@ function stormfrontClassicGear(operator,records){
      ik(shPos(rig,-1),V(-.27,1.16,.28),V(-.6,-.8,-.3),rig.armL);
     }
    }
+   tickPassCharm(avatar.hg,dt);
    camoFx();
   }
  };

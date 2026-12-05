@@ -2590,8 +2590,8 @@ function modProfileSnapshot(){
   operators:Object.keys(OPERATORS).filter(id=>lockerOwns('operator',id)),
   cards:Object.keys(IDR_CARDS).filter(id=>idrCardProgress(id).unlocked),
   emblems:Object.keys(IDR_PRESETS).filter(idrEmblemUnlocked),
-  season:Object.fromEntries(['charm','tracer','title','emote','blueprint','camo'].map(kind=>[kind,[...new Set(PASS_TRACK.flatMap(t=>[
-   t.free,t.premium,...t.bonus
+  season:Object.fromEntries(['charm','tracer','title','emote','blueprint','camo'].map(kind=>[kind,[...new Set(PASS_TRACK.concat(CHRISTMAS_TRACK).flatMap(t=>[
+   t.free,t.premium,...(t.bonus||[])
   ]).filter(item=>item?.[0]===kind&&passOwns(kind,item[1])).map(item=>item[1]))]]))
  };
  const equipped={...identity,camos:Object.fromEntries(Object.keys(owned.camos).map(key=>{

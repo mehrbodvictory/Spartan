@@ -1773,7 +1773,7 @@ function restoreSel(){if(selKeep){Object.assign(sel,selKeep);selKeep=null}fixZM(
 function fixZM(){if(sel.mode===RELAY_BREACH&&!window.SD_MOD_SESSION){sel.map=SWITCHYARD;sel.rp=0;return}const z=Object.keys(MAPS).find(k=>MAPS[k].zm);if(sel.mode=='Zombies'){if(!(MAPS[sel.map]&&MAPS[sel.map].zm)&&z)sel.map=(MAPS[sel.zmap]&&MAPS[sel.zmap].zm)?sel.zmap:z;sel.rp=0}else if(MAPS[sel.map]&&MAPS[sel.map].zm)sel.map='Blockfort'}
 /* ---------- state ---------- */
 var L={p:'AR',s:'MG',pa:['Extended Mag'],sa:[],g:'Frag',pk:['Scavenger']},sel={mode:'Slayer',map:'Blockfort'};
-var PRE={'Balanced':{p:'AR',s:'MG',pa:['Extended Mag'],sa:[],g:'Frag',pk:['Scavenger','Marathon']},'Rusher':{p:'SMG',s:'MP',pa:['Compensator','Fast Hands','Extended Mag'],sa:['Fast Hands'],g:'Impact',pk:['Marathon','Spring Legs','Overshield']},'Sharpshooter':{p:'BR',s:'MG',pa:['Long Barrel','Laser Sight','Compensator'],sa:['Hollow Point'],g:'Frag',pk:['Overshield','Scavenger']},'Brawler':{p:'SG',s:'MP',pa:['Extended Mag','Fast Hands','Laser Sight'],sa:[],g:'Impact',pk:['Overshield','Marathon','Scavenger']}},PD={Balanced:'Good at everything',Rusher:'Fast and fires quickly',Sharpshooter:'Accurate, hits hard',Brawler:'Shotgun for close fights'};
+var PRE={'Balanced':{p:'AR',s:'MG',pa:['Extended Mag'],sa:[],g:'Frag',pk:['Scavenger','Marathon']},'Rusher':{p:'SMG',s:'MP',pa:['Compensator','Fast Hands','Extended Mag'],sa:['Fast Hands'],g:'Impact',pk:['Marathon','Spring Legs','Overshield']},'Sharpshooter':{p:'BR',s:'MG',pa:['Long Barrel','Laser Sight','Compensator'],sa:['Hollow Point'],g:'Frag',pk:['Overshield','Scavenger']},'Brawler':{p:'SG',s:'MP',pa:['Extended Mag','Fast Hands','Laser Sight'],sa:[],g:'Impact',pk:['Overshield','Marathon','Scavenger']}};
 var LIM={pa:3,sa:2,pk:3};
 var cost=()=>1+(L.s?1:0)+L.pa.length+L.sa.length+(L.g?1:0)+L.pk.length;
 var desc=w=>`${Math.round(w.d)}${w.pel>1?'×'+w.pel:''} dmg · ${Math.round(60/w.r)} rpm · ${w.m} rounds`;
@@ -1786,7 +1786,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('.c');if(!b)retur
   fixZM();saveSet();renderMatchSetup();
   return;
  }
- if(a=='preset'){L=JSON.parse(JSON.stringify(PRE[v]));sanitize();return ui()}
  const o=JSON.stringify(L);
  if(a=='p'){L.p=v;L.pa=L.pa.filter(k=>attachmentFits(v,k))}else if(a=='s'||a=='g'){L[a]=L[a]==v?null:v;if(a==='s')L.sa=L.sa.filter(k=>attachmentFits(L.s,k))}
  else if(a==='pa'||a==='sa'){
@@ -1936,7 +1935,7 @@ function eff(k,at){
 function hitPts(b){if(b.isKey)return jupiterKeyHitPoints(b);if(b.practice)return[V(b.x,1.72,b.z),V(b.x,1.02,b.z),.18,.39];if(b.zquestBoss)return zQuestHitPoints(b);if(b.vaultPose)return lockboxVaultHitPts(b);const pc=b.pc||0,psl=b.psl||0,pp=b.pp||0,y=b.y||0,ry=b.ry==null?0:b.ry,fx=Math.sin(ry),fz=Math.cos(ry),sc=b.big?1.35:1;/* brutes are modelled 1.35x larger, so their head sits higher and their body is wider */
  const sh=(1-pp),hy=y+((1.75-.34*pc-.62*psl)*sh+.34*pp)*sc,by=y+((.95-.26*pc-.42*psl)*sh+.26*pp)*sc,hf=.8*pp*sc;
  return[V(b.x+fx*hf,hy,b.z+fz*hf),V(b.x,by,b.z),.3*sc,(.65-.3*pp-.08*pc)*sc]}
-function buildMap(){if(sel.map===DERBY)prepareArenaCrowd();resetImpactMarks();sdGameRuntime?.clearWorld();if(mapG){S.remove(mapG);if(typeof gfxDispose=='function')gfxDispose(mapG)}const M=MAPS[sel.map];H=M.H;C.far=M.viewDistance??200;C.updateProjectionMatrix();mapG=new THREE.Group();mapG.matrixAutoUpdate=false;S.add(mapG);S.background=new THREE.Color(M.sky);S.fog=new THREE.Fog(M.fogColor??M.sky,M.fogN??30,M.fogF||(M.open?170:110));bx=[];
+function buildMap(){if(typeof skClearChopperWrecks==='function')skClearChopperWrecks();if(sel.map===DERBY)prepareArenaCrowd();resetImpactMarks();sdGameRuntime?.clearWorld();if(mapG){S.remove(mapG);if(typeof gfxDispose=='function')gfxDispose(mapG)}const M=MAPS[sel.map];H=M.H;C.far=M.viewDistance??200;C.updateProjectionMatrix();mapG=new THREE.Group();mapG.matrixAutoUpdate=false;S.add(mapG);S.background=new THREE.Color(M.sky);S.fog=new THREE.Fog(M.fogColor??M.sky,M.fogN??30,M.fogF||(M.open?170:110));bx=[];
  M._v=[];const list=M.b();for(const [x,z,w,d,h,y0=0,,_k] of list)bx.push({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,h,y0,pl:_k=='n'?1:0});
  gfxMap(M,list);if(M.post)M.post(mapG)}
 /* Keep movement candidates in map order, and prune long rays with a hierarchy of bounds. */
@@ -2013,6 +2012,7 @@ function mv(o,dx,dz,r){
   o.x=cl(o.x,ZMAIN_ARENA_X-ZMAIN_EDGE+r,ZMAIN_ARENA_X+ZMAIN_EDGE-r);
   o.z=cl(o.z,-ZMAIN_EDGE+r,ZMAIN_EDGE-r);return;
  }
+ MAPS[sel.map].contain?.(o,r);
  o.x=cl(o.x,-H+r,H-r);o.z=cl(o.z,-H+r,H-r);
  const room=o===P&&MAPS[sel.map].playerRoom;
  if(room){o.x=cl(o.x,-room+r,room-r);o.z=cl(o.z,-room+r,room-r)}}
@@ -2204,8 +2204,10 @@ function hurt(d,b,bullet=false){
  }
  if(P.hp<=0)die();
 }
-function die(){P.dead=1;clearTouchContacts();deaths++;ks=0;q.length=0;if(mode!='Zombies')startDeath();const by=lastAtk||(lastBot&&!lastBot.net?'b'+lastBot.i:'');awardTeamAssists(supportId(P),by,hname());botScoreOnMe();if(netOn&&mode!=='Zombies'){if(isHost&&mode!='Private'&&lastAtk)credit(lastAtk);netSend({t:'dead',v:myId,by,head:lastAttackHead})}lastAtk='';P.rt=2.5;if(mode=='Survival'&&!netOn)setTimeout(()=>endGame('You were eliminated'),2600);if(mode=='Zombies')zDown();sdGameRuntime?.playerDeath()}
-function respawn(){resetBulletDamageCue();endDeath();ctlReset(true);const[x,z]=practiceSession?practiceMap.ps:spawnPt(20,pTeam(),P);P.x=x;P.z=z;P.y=gnd({x,y:0,z});P.on=1;P.vy=P.mx=P.mz=P.wvx=P.wvz=P.jb=P.coy=P.jh=P.jv=P.wj=P.wcd=P.mcd=P.spr=P.sprG=0;P.mt=null;P.hp=P.mhp;P.dead=0;P.sh=P.msh;for(const w of wp){w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs)}rel=0;sdGameRuntime?.playerSpawn()}
+function die(){nukeRuns.delete(myId);P.dead=1;clearTouchContacts();deaths++;ks=0;q.length=0;if(mode!='Zombies')startDeath();const by=lastAtk||(lastBot&&!lastBot.net?'b'+lastBot.i:'');awardTeamAssists(supportId(P),by,hname());botScoreOnMe();if(netOn&&mode!=='Zombies'){if(isHost&&lastAtk)credit(lastAtk);netSend({t:'dead',v:myId,by,head:lastAttackHead})}lastAtk='';P.rt=2.5;if(mode=='Survival'&&!netOn)setTimeout(()=>endGame('You were eliminated'),2600);if(mode=='Zombies')zDown();sdGameRuntime?.playerDeath()}
+function respawn(){resetBulletDamageCue();endDeath();ctlReset(true);const[x,z]=practiceSession?practiceMap.ps:spawnPt(20,pTeam(),P);P.x=x;P.z=z;P.y=gnd({x,y:0,z});P.on=1;P.vy=P.mx=P.mz=P.wvx=P.wvz=P.jb=P.coy=P.jh=P.jv=P.wj=P.wcd=P.mcd=P.spr=P.sprG=0;P.mt=null;P.hp=P.mhp;P.dead=0;P.sh=P.msh;if(wp.some(w=>w.lunarKit)){
+ wp=wp.filter(w=>!w.lunarKit);cur=Math.min(cur,wp.length-1);setGun();
+ }for(const w of wp){w.mag=w.m;w.res=w.m*(w.rs==null?4:w.rs)}rel=0;sdGameRuntime?.playerSpawn()}
 
 /* ===================== weapons.js ===================== */
 /* ---------- weapons ---------- */
@@ -2594,7 +2596,7 @@ function prepareWeaponEyeClearance(model){
  visit(model);
  model.userData.eyeClearanceReady=true;
 }
-function upd(dt){t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroActive()){key.FireTap=0;jupiterIntroTick(dt);return}ctlTick(dt);
+function upd(dt){if(nukeFinale){skNukeTick();return}t0+=dt;sdGameRuntime?.tick(dt);if(!run)return;if(jupiterIntroActive()){key.FireTap=0;jupiterIntroTick(dt);return}ctlTick(dt);
  if(P.dead){P.rt-=dt;if(P.rt<=0&&mode!='Survival'&&mode!='Zombies'&&!breachActive())respawn()}
  else if(sdGameRuntime?.drive()){trig=0;fresh=0;key.Fire=key.FireTap=0}
  else if(breachCombatLocked()||zQuestCutActive()||jovianInputBlocked()){trig=0;fresh=0;key.Fire=key.FireTap=0;P.mx=P.mz=P.vy=0}
@@ -2782,10 +2784,14 @@ function gameFrame(draw){
  if(typeof inputTick==='function')inputTick(dt);
  syncMouseCaptureHint();refreshArenaTouch();zReviveHud();
  const scenePane=!run&&typeof studioPane==='function'&&studioPane();
- if(run&&(!paused||sdGameRuntime?.keepsRunning()||(typeof netOn!=='undefined'&&netOn)))upd(dt);
+ if(run&&(nukeFinale||!paused||sdGameRuntime?.keepsRunning()||(typeof netOn!=='undefined'&&netOn)))upd(dt);
  else if(!run&&!scenePane&&typeof menuCam==='function')menuCam(dt);
  if(typeof netOn!=='undefined'&&netOn)netTick(dt);
  if(typeof vrPost==='function')vrPost(dt);
+ if(run){
+  if(!P.dead&&gun.visible)tickPassCharm(fpG,dt);
+  for(const actor of bots)if(actor.net&&actor.al)tickPassCharm(actor.hg,dt);
+ }
  if(streakHitPending){
   if(run&&lastKillT!==t0)playBulletHit(false);
   streakHitPending=false;
@@ -2797,7 +2803,7 @@ function gameFrame(draw){
   }else if(crashFinale&&fs==='vic'){
    LX.render(crashFinale.scene,crashFinale.camera);
   }else if(!scenePane){
-   const cut=run?(jupiterIntroCamera()||jupiterLaunchCamera()||zQuestViewCamera()):null,visible=C.visible;
+   const cut=run?(skNukeCamera()||jupiterIntroCamera()||jupiterLaunchCamera()||zQuestViewCamera()):null,visible=C.visible;
    const scripted=sdGameRuntime?.render(dt),fov=!cut&&!scripted?sdGameRuntime?.fov():null;
    if(cut||scripted)C.visible=false;
    const originalFov=C.fov;
@@ -4274,6 +4280,7 @@ const arenaSoundscapes={
  Boomtown:[['lowpass',245,.22],['bandpass',520,.13]],
  Rust:[['lowpass',180,.25],['bandpass',660,.105]],
  Decay:[['lowpass',210,.20],['bandpass',1150,.078]],
+ 'Selenic Outpost':[['lowpass',96,.098],['bandpass',431,.023]],
  Shardworks:[['lowpass',300,.22],['bandpass',1320,.13]],
  'Hollow Estate':[['lowpass',210,.17],['bandpass',600,.092]],
  London:[['lowpass',135,.27],['bandpass',330,.12]],
@@ -5752,7 +5759,7 @@ function juiceTick(dt){
    if(compacted)burstMesh.instanceColor.needsUpdate=true;
   }
  }}
-function endGame(t){if(over)return;skTabletClose();stopArenaLoops(true);if(netOn&&isHost&&mode!='Private')mpEnd(t);over=1;run=0;paused=0;won=t=='Victory';document.exitPointerLock&&document.exitPointerLock();const sc=mode=='Slayer'?Math.max(0,3000-Math.round(t0*10)):kills*100+(mode=='Survival'?wave*50:mode=='Zombies'&&zq?zq.r*200:0),k='sd-best-'+mode+(sel.map===JUPITER_MAP?LEGACY_JUPITER_MAP:sel.map);let best=0,nb='';try{if(!window.SD_MOD_SESSION){best=+localStorage.getItem(k)||0;if(sc>best){localStorage.setItem(k,sc);nb=' · New best!'}}}catch(e){}
+function endGame(t){if(over||nukeFinale&&t!=='Disconnected')return;skNukeClear();skTabletClose();stopArenaLoops(true);if(netOn&&isHost&&(mode!='Private'||NUKE_BY))mpEnd(t);over=1;run=0;paused=0;won=t=='Victory';document.exitPointerLock&&document.exitPointerLock();const sc=mode=='Slayer'?Math.max(0,3000-Math.round(t0*10)):kills*100+(mode=='Survival'?wave*50:mode=='Zombies'&&zq?zq.r*200:0),k='sd-best-'+mode+(sel.map===JUPITER_MAP?LEGACY_JUPITER_MAP:sel.map);let best=0,nb='';try{if(!window.SD_MOD_SESSION){best=+localStorage.getItem(k)||0;if(sc>best){localStorage.setItem(k,sc);nb=' · New best!'}}}catch(e){}
  const xp=awardXP();
  passFinishMatch(t);
  if(!window.SD_MOD_SESSION&&mode!='Zombies'&&mode!='Survival'){chEv('matches');if(won)chEv('wins')}
@@ -6821,12 +6828,16 @@ function phys(dt,f,s,spd){const map=MAPS[sel.map],maxHeight=(map.ceilingY??Infin
  const autoJump=!manualJump&&OPT.autoJump&&P.on&&(f||s)&&!ST.crouch&&!ST.prone&&!ST.slide&&!ST.dive
   &&t0>=(P.autoJumpAt||0)&&autoJumpStep(dx,dz,maxHeight);
  mv(P,dx,dz,.4);
- if((manualJump||autoJump)&&P.vy<=1.5){P.vy=PK('Spring Legs')?9.4:7.6;P.on=0;P.coy=0;P.jb=0;P.jv=manualJump;
+ const lunar=sel.map===LUNAR_MAP;
+ if((manualJump||autoJump)&&P.vy<=1.5){
+  const lifted=lunar&&manualJump&&Math.abs(P.y-(P.x<0?2.55:4.25))<.28&&lunarJumpPads.some(([x,z])=>Math.hypot(P.x-x,P.z-z)<1.48);
+  P.vy=lifted?12.35:PK('Spring Legs')?9.4:7.6;P.on=0;P.coy=0;P.jb=0;P.jv=manualJump&&!lifted;
+  if(lifted){beep(127,.32,'sine',.087);beep(520,.17,'triangle',.039)}
   if(autoJump)P.autoJumpAt=t0+.85;
   if(typeof feelJump=='function')feelJump();
  }else if(jp&&!P.on)tryWall();
  if(P.jv&&!spc&&!P.on&&P.vy>3.4)P.vy-=P.vy*Math.min(1,dt*9);
- P.vy-=(sdGameRuntime?.gravity()??20)*dt;
+ P.vy-=(sdGameRuntime?.gravity()??(lunar?10.8:20))*dt;
  const rise=P.vy*dt,freeRise=rise>0&&map.headroom?map.headroom(P,rise):rise;
  P.y+=freeRise;
  if(freeRise<rise){P.vy=0;P.jv=0}
@@ -7048,14 +7059,15 @@ function setupBots(){if(typeof botNameReset=='function')botNameReset();kcReset()
  if(teamMode()){const hc=t=>Object.values(mpTeams).filter(x=>x==t).length;let nA=netOn?Math.max(0,5-hc('A')):4,nB=netOn?Math.max(0,5-hc('B')):5;if(PBOTS!=null){let cA=hc('A')+(netOn?0:1),cB=hc('B');nA=nB=0;for(let i=0;i<PBOTS;i++){if(cA+nA<=cB+nB)nA++;else nB++}}
   for(let i=0;i<nA;i++)mk((netOn?'Blue ':'Ally ')+(i+1),'A',i%2?'def':'atk');for(let i=0;i<nB;i++)mk((netOn?'Red ':'Enemy ')+(i+1),'B',i%2?'def':'atk');if(mode=='Capture the Flag')setupFlags();if(mode=='Domination')setupZones();if(mode=='Hardpoint')setupHP()}queuedBotNames=[]}
 function freeNear(x,z){for(let r=0;r<40;r+=2)for(let a=0;a<6.3;a+=.7){const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;if(Math.abs(px)<H-3&&Math.abs(pz)<H-3&&!bx.some(b=>b.h>.5&&(b.y0||0)<2&&px>b.x0-2&&px<b.x1+2&&pz>b.z0-2&&pz<b.z1+2)&&(!MAPS[sel.map].inside||MAPS[sel.map].inside(px,pz))&&(typeof navOK!='function'||navOK(px,pz)))return[px,pz]}return[x,z]}
+const lunarObjectiveY=(x,z)=>sel.map===LUNAR_MAP?lunarFloor(x,z):0;
 function setupFlags(){const fb=MAPS[sel.map].fb||[[-H*.7,0],[H*.7,0]];flags=['A','B'].map((team,i)=>{const[hx,hz]=freeNear(...fb[i]),col=team=='A'?0x3d6ad6:0xd9432e,m=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,3.4,8),new THREE.MeshLambertMaterial({color:0xdddddd})),cloth=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({color:col})),ring=new THREE.Mesh(new THREE.CylinderGeometry(1.8,1.8,.05,24),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:.4}));
- pole.position.y=1.7;cloth.scale.set(1.3,.8,.05);cloth.position.set(.7,3,0);m.add(pole,cloth);m.position.set(hx,0,hz);ring.position.set(hx,.05,hz);S.add(m,ring);return{team,hx,hz,x:hx,z:hz,st:'home',by:null,byk:'',dt:0,m,ring}})}
+ pole.position.y=1.7;cloth.scale.set(1.3,.8,.05);cloth.position.set(.7,3,0);m.add(pole,cloth);m.position.set(hx,lunarObjectiveY(hx,hz),hz);ring.position.set(hx,lunarObjectiveY(hx,hz)+.05,hz);S.add(m,ring);return{team,hx,hz,x:hx,z:hz,st:'home',by:null,byk:'',dt:0,m,ring}})}
 function retFlag(f,e){f.st='home';f.x=f.hx;f.z=f.hz;f.by=null;feedAll(`${tn(f.team)} flag returned${e?' by '+(e===P?hname():e.nm):''}`)}
 function ctfGoal(b){const tm=b.team,EF=fl(tm=='A'?'B':'A'),OF=fl(tm);if(b.cf)return OF.st=='home'?[OF.hx,OF.hz]:[OF.x,OF.z];
  if(OF.st!='home'&&(b.role=='def'||Math.hypot(OF.x-b.x,OF.z-b.z)<30))return[OF.x,OF.z];
  if(b.role=='atk')return EF.st=='carried'&&tmOf(EF.by)==tm?[OF.hx+b.ox*.5,OF.hz+b.oz*.5]:[EF.x,EF.z];return[OF.hx+b.ox,OF.hz+b.oz]}
 function ctfTick(dt){for(const f of flags){if(f.st=='carried'){const e=f.by;if(e===P?P.dead:!e.al){f.st='dropped';f.dt=0;e.cf=null;feedAll(tn(f.team)+' flag dropped')}else{f.x=e.x;f.z=e.z}}else if(f.st=='dropped'){f.dt+=dt;if(f.dt>15)retFlag(f)}
-  f.m.position.set(f.x,0,f.z);f.m.visible=!(f.st=='carried'&&f.by===P)}
+  f.m.position.set(f.x,lunarObjectiveY(f.x,f.z),f.z);f.m.visible=!(f.st=='carried'&&f.by===P)}
  for(const e of[...(P.dead?[]:[P]),...bots.filter(b=>b.al)]){const tm=tmOf(e),OF=fl(tm),EF=fl(tm=='A'?'B':'A');
   if(!e.cf&&EF.st!='carried'&&Math.hypot(e.x-EF.x,e.z-EF.z)<1.8){EF.st='carried';EF.by=e;e.cf=EF;feedAll(`${e===P?hname():e.nm} took the ${tn(EF.team)} flag`);if(e===P)msg('You have the flag! Bring it home',2.5)}
   if(OF.st=='dropped'&&Math.hypot(e.x-OF.x,e.z-OF.z)<1.8)retFlag(OF,e);
@@ -7078,11 +7090,11 @@ function setupZones(){clearZones();const zp=MAPS[sel.map].zn||[[-H*.62,0],[0,0],
   base=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,.06,40),mt(0xcccccc)),fill=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,.1,40),mt(0xcccccc)),beam=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,9,10),mt(0xcccccc)),
   cv=document.createElement('canvas');cv.width=cv.height=128;const g=cv.getContext('2d');g.font='700 100px Teko,Impact,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.fillText('ABC'[i],64,70);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,transparent:true}));
-  base.position.y=.05;fill.position.y=.07;beam.position.y=4.5;sp.position.y=9.6;sp.scale.set(3,3,1);if(!window.SD_MOD_SESSION&&!R.xr.isPresenting)sp.visible=false;m.add(base,fill,beam,sp);m.position.set(x,0,z);S.add(m);
+  base.position.y=.05;fill.position.y=.07;beam.position.y=4.5;sp.position.y=9.6;sp.scale.set(3,3,1);if(!window.SD_MOD_SESSION&&!R.xr.isPresenting)sp.visible=false;m.add(base,fill,beam,sp);m.position.set(x,lunarObjectiveY(x,z),z);S.add(m);
   const o={n:'ABC'[i],x,z,r:R0,m,base,fill,beam,sign:sp,o:'',cp:0,a:0,b:0};zoneVis(o);return o})}
 function zoneVis(z){const col=z.o=='A'?0x62a8ff:z.o=='B'?0xff5a3a:0xcccccc,s=Math.max(.001,Math.abs(z.cp));z.base.material.color.setHex(col);z.beam.material.color.setHex(col);z.fill.material.color.setHex(z.cp>0?0x62a8ff:0xff5a3a);z.fill.scale.set(s,1,s);z.fill.visible=Math.abs(z.cp)>.01}
 function domTick(dt){const ents=[...(P.dead?[]:[P]),...bots.filter(b=>b.al)];
- for(const z of zones){let a=0,b=0;for(const e of ents)if(Math.hypot(e.x-z.x,e.z-z.z)<z.r&&(e.y||0)<4){if(tmOf(e)=='A')a++;else b++}
+ for(const z of zones){let a=0,b=0;for(const e of ents)if(Math.hypot(e.x-z.x,e.z-z.z)<z.r&&(e.y||0)<4+lunarObjectiveY(e.x,e.z)){if(tmOf(e)=='A')a++;else b++}
   z.a=a;z.b=b;if(a&&!b)z.cp=Math.min(1,z.cp+dt*.22*Math.min(a,3));else if(b&&!a)z.cp=Math.max(-1,z.cp-dt*.22*Math.min(b,3));
   let o=z.o;if(z.cp>=1)o='A';else if(z.cp<=-1)o='B';else if((o=='A'&&z.cp<=0)||(o=='B'&&z.cp>=0))o='';
   if(o!=z.o){z.o=o;if(o){feedAll(tn(o)+' captured Zone '+z.n,true);if(o==pTeam())bonusXP(.02)}}
@@ -7095,13 +7107,13 @@ var hpIdx=0,hpTL=60,hpS=0,hpPos=[];
 function hpMake(x,z,idx){const R0=7,mt=(c,o)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,depthWrite:false,side:THREE.DoubleSide}),m=new THREE.Group(),
  ring=new THREE.Mesh(new THREE.RingGeometry(R0-.45,R0,64),mt(0xffffff,.9)),base=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,.05,48),mt(0xffffff,.16)),wall=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,2.2,48,1,true),mt(0xffffff,.12)),beam=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,12,10),mt(0xffffff,.3)),
  cv=document.createElement('canvas');cv.width=256;cv.height=96;const g=cv.getContext('2d');g.font='700 70px Teko,Impact,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.fillText('HARDPOINT',128,50);
- const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,transparent:true}));ring.rotation.x=-Math.PI/2;ring.position.y=.1;base.position.y=.04;wall.position.y=1.1;beam.position.y=6;sp.position.y=13;sp.scale.set(6,2.25,1);if(!window.SD_MOD_SESSION&&!R.xr.isPresenting)sp.visible=false;m.add(ring,base,wall,beam,sp);m.position.set(x,0,z);S.add(m);
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,transparent:true}));ring.rotation.x=-Math.PI/2;ring.position.y=.1;base.position.y=.04;wall.position.y=1.1;beam.position.y=6;sp.position.y=13;sp.scale.set(6,2.25,1);if(!window.SD_MOD_SESSION&&!R.xr.isPresenting)sp.visible=false;m.add(ring,base,wall,beam,sp);m.position.set(x,lunarObjectiveY(x,z),z);S.add(m);
  const o={n:'HP',x,z,r:R0,m,base,fill:ring,beam,wall,ring,sign:sp,o:'',cp:0,a:0,b:0,idx,st:''};hpVis(o);return o}
 function hpVis(z){const col=z.st=='A'?0x62a8ff:z.st=='B'?0xff5a3a:z.st=='c'?0xffd24a:0xffffff;for(const k of['ring','base','wall','beam'])z[k].material.color.setHex(col)}
 function hpPlace(i){clearZones();hpPos=MAPS[sel.map].zn||[[-H*.62,0],[0,0],[H*.62,0]];hpIdx=i%hpPos.length;const[x,z]=freeNear(hpPos[hpIdx][0],hpPos[hpIdx][1]);zones=[hpMake(x,z,hpIdx)]}
 function setupHP(){hpTL=60;hpS=0;hpPlace(Math.random()*3|0)}
 function hpApply(h){if(!zones[0]||zones[0].idx!=h.i){clearZones();zones=[hpMake(h.x,h.z,h.i)]}const z=zones[0];z.st=h.st;z.o=h.st=='A'||h.st=='B'?h.st:'';hpTL=h.tl;hpVis(z)}
-function hpTick(dt){const z=zones[0];if(!z)return;const ents=[...(P.dead?[]:[P]),...bots.filter(b=>b.al)];let a=0,b=0;for(const e of ents)if(Math.hypot(e.x-z.x,e.z-z.z)<z.r&&(e.y||0)<4){if(tmOf(e)=='A')a++;else b++}
+function hpTick(dt){const z=zones[0];if(!z)return;const ents=[...(P.dead?[]:[P]),...bots.filter(b=>b.al)];let a=0,b=0;for(const e of ents)if(Math.hypot(e.x-z.x,e.z-z.z)<z.r&&(e.y||0)<4+lunarObjectiveY(e.x,e.z)){if(tmOf(e)=='A')a++;else b++}
  const st=a&&b?'c':a?'A':b?'B':'';if(st!=z.st){z.st=st;z.o=st=='A'||st=='B'?st:'';if(z.o&&z.lastControl!==z.o){z.lastControl=z.o;feedAll(tn(z.o)+' secured the Hardpoint',true)}hpVis(z)}
  z.a=a;z.b=b;hpS+=dt;while(hpS>=1){hpS-=1;if(a&&!b)ds.A++;else if(b&&!a)ds.B++}
  const pre=hpTL;hpTL-=dt;if(Math.floor(pre)!=Math.floor(hpTL)&&hpTL<=5&&hpTL>0)beep(700,.08,'square',.05);
@@ -7112,7 +7124,7 @@ function domGoal(b){if(!zones.length)return null;if(b.zi==null||t0>(b.zr||0)){b.
  const z=zones[b.zi];return[z.x+b.ox*.3,z.z+b.oz*.3]}
 function target(b){let best=null,bd=1e9;for(const t of bots){if(t===b||!t.al||t.team==b.team)continue;const d=Math.hypot(t.x-b.x,t.z-b.z);if(d<bd){bd=d;best=t}}
  if(!P.dead&&b.team!=pTeam()&&Math.hypot(P.x-b.x,P.z-b.z)<bd)best=P;return best}
-function botHit(t,d,by,head){takeDmg(t,d,by);t.fl=.08;if(t.hp<=0){awardTeamAssists(supportId(t),supportId(by),t.nm);t.al=0;t.dc=(t.dc||0)+1;bodyFall(t);t.rt=2.5;burst(V(t.x,1,t.z),20,0xb5452e,6,.8,.15);by.k=(by.k||0)+1;ts[by.team]=(ts[by.team]||0)+1;feed(`${by.nm} ▸ ${t.nm}`);announce(t,by,head)}}
+function botHit(t,d,by,head){takeDmg(t,d,by);t.fl=.08;if(t.hp<=0){awardTeamAssists(supportId(t),supportId(by),t.nm);t.al=0;t.dc=(t.dc||0)+1;bodyFall(t);t.rt=2.5;burst(V(t.x,1,t.z),20,0xb5452e,6,.8,.15);by.k=(by.k||0)+1;ts[by.team]=(ts[by.team]||0)+1;feed(`${by.nm} ▸ ${t.nm}`);announce(t,by,head);if(by.net&&!by.hb)skNukeCredit(by.id)}}
 function botScoreOnMe(){const b=lastBot;lastBot=null;if(b&&!b.net){b.k=(b.k||0)+1;ts[b.team]=(ts[b.team]||0)+1;feed(`${b.nm} ▸ You`)}}
 function updBots(dt){if(breachCombatLocked()||practiceSession||netOn&&!isHost||sdGameRuntime?.aiDisabled())return;for(const b of bots){if(b.net||b.zom||sdGameRuntime?.aiIdle(b))continue;
  if(!b.al){if(b.rt>0&&mode!='Survival'&&!breachActive()){b.rt-=dt;if(b.rt<=0)spawn(b)}continue}
@@ -7126,6 +7138,7 @@ function updBots(dt){if(breachCombatLocked()||practiceSession||netOn&&!isHost||s
  if(obj||dd>14||!navLos(b.x,b.z,mt.x,mt.z)){if(!(obj&&dd<(breachActive()?1:2.5)))navMove(b,dt,mt.x,mt.z,sp)}
  else{mv(b,Math.sin(h)*sp*dt,Math.cos(h)*sp*dt,.45);if(Math.hypot(b.x-px,b.z-pz)<sp*dt*.3&&dd>2.5){b.off=(Math.random()<.5?-1:1)*2.5;b.ot=.8}}
  if(MAPS[sel.map].swim)quarryBotDepth(b,dt);
+ if(sel.map===LUNAR_MAP)b.y=gnd(b);
  b.m.position.set(b.x,b.y,b.z);b.m.rotation.y=t?Math.atan2(t.x-b.x,t.z-b.z):ang;b.cd-=dt;
  if(t&&b.cd<=0&&!(b.rl>0)&&td<45&&!sdGameRuntime?.aiPassive(b)){const o=V(b.x,b.y+1.5,b.z),tv=V(t.x,(t.y||0)+1.2,t.z).sub(o),D=tv.length();tv.divideScalar(D);
   if(castW(o,tv,D)>=D-.1){const w=W[b.wk]||W.AR;b.am=(b.am==null||b.amk!=b.wk?w.m:b.am)-1;b.amk=b.wk;if(b.am<=0){b.rl=w.rl;b.am=w.m;FOL.bot(b,w)}b.bn=(b.bn||0)-1;b.cd=w.r*(.9+Math.random()*.3)+(b.bn<=0?.45+Math.random()*.7:0);if(b.bn<=0)b.bn=w.burst?w.burst:w.au?3+(Math.random()*5|0):1;{b.viewShot=t0;const mz=muzzle(b),tp=V(t.x,(t.y||0)+1.2,t.z),ev=tp.clone().sub(mz),L2=ev.length();ev.divideScalar(L2);if(b.wk=='RG'){rgBeam(mz,ev,L2,1);rgImpact(mz.clone().add(ev.clone().multiplyScalar(L2)))}else{tr(mz,ev,L2,b.team==='A'?0x62a8ff:0xff5a3a,.08,1);if(b.wk=='RL'&&JX.explode)JX.explode(mz.clone().add(ev.clone().multiplyScalar(L2)),W.RL.ex)}muzzleFlash(mz,b.wk);otherSnd(b.wk,mz);if(netOn&&isHost)netSend({t:'bsh',i:b.i,w:b.wk,x:+tp.x.toFixed(1),y:+tp.y.toFixed(1),z:+tp.z.toFixed(1)})}
@@ -7926,6 +7939,8 @@ MODELS.OH=function(g,finish){
 /* Distinct operator meshes share the animation rig, hitboxes and materials within each kit. */
 const OPERATORS={
  recruit:{name:'Field Scout',tone:0x424a40,plate:0x686d58,trim:0xbc9e71,optic:0x526a63},
+ snowpatrol:{name:'Snow Patrol',tone:0xb7cbd7,plate:0x566f81,trim:0x96e1e3,optic:0x7ccacf},
+ northstarSanta:{name:'Northstar Santa',tone:0x6d0d20,plate:0x861b31,trim:0xf1be67,optic:0x486e69},
  breaker:{name:'Bulwark',tone:0x262725,plate:0x464845,trim:0x9b7655,optic:0x573c34},
  peregrine:{name:'Peregrine',tone:0x564d3f,plate:0x76735f,trim:0xa39071,optic:0x58665c},
  lantern:{name:'Lantern',tone:0x524033,plate:0x6f5441,trim:0xba8a59,optic:0x66574a},
@@ -7940,7 +7955,7 @@ const OPERATORS={
 };
 const ZQUEST_OPERATORS={bellwatch:'London',estatewarden:'Hollow Estate',keywarden:JUPITER_MAP};
 function operatorId(value){return typeof value==='string'&&hasOwn(OPERATORS,value)?value:'recruit'}
-const botOperators=Object.keys(OPERATORS);
+const botOperators=Object.keys(OPERATORS).filter(id=>id!=='snowpatrol'&&id!=='northstarSanta');
 function botOperator(index){return botOperators[index%botOperators.length]}
 
 let uniformWeave=null;
@@ -8138,6 +8153,58 @@ function passCharmModel(id){
    for(const side of [-1,1])box(.006,.033,.011,side*.015,-.055,0,gold,0,side*.39);
    break;
   }
+  case 'snowglobe':{
+   const glassMaterial=new THREE.MeshPhysicalMaterial({color:0x9edcf7,metalness:.07,roughness:.12,
+    transparent:true,opacity:.22,depthWrite:false,clearcoat:.85});
+   const glass=new THREE.Mesh(new THREE.SphereGeometry(.021,24,13),glassMaterial);
+   glass.position.y=-.056;glass.renderOrder=2;g.add(glass);
+   const nickel=M(0x5a859a),snow=M(0xe3edf0),pine=M(0x325c49);
+   g.add(new THREE.Mesh(new THREE.LatheGeometry([[.015,-.083],[.019,-.081],[.019,-.078],
+    [.016,-.076],[.017,-.072]].map(p=>new THREE.Vector2(...p)),20),nickel));
+   cylY(.014,.003,0,-.070,0,snow);
+   const house=M(0x914557),glow=E(0xffbf67);
+   box(.012,.010,.010,.003,-.064,.003,house);
+   const roof=box(.015,.006,.013,.003,-.057,.003,snow);
+   roof.rotation.z=.21;
+   box(.004,.004,.001,.002,-.064,.0084,glow);box(.004,.004,.001,.006,-.064,.0084,glow);
+   for(const [x,y,z,r] of [[-.008,-.062,-.002,.005],[.007,-.065,-.006,.0044]]){
+    const tree=new THREE.Mesh(new THREE.ConeGeometry(r,r*2.2,8),pine);tree.position.set(x,y,z);g.add(tree);
+    const drift=new THREE.Mesh(new THREE.ConeGeometry(r*.63,r*1.28,8),snow);drift.position.set(x,y+r*.52,z);g.add(drift);
+   }
+   const flake=new THREE.SphereGeometry(.00072,6,4);
+   for(let i=0;i<12;i++){
+    const a=i*2.4,r=.006+(i%4)*.002;
+    const fleck=new THREE.Mesh(flake,snow);
+    fleck.position.set(Math.cos(a)*r,-.046-(i%5)*.003,Math.sin(a)*r);g.add(fleck);
+   }
+   break;
+  }
+  case 'hollyBell':{
+   const bronze=new THREE.MeshStandardMaterial({color:0xbb803b,metalness:.48,roughness:.32,side:THREE.DoubleSide});
+   const gilt=new THREE.MeshStandardMaterial({color:0xffd477,metalness:.34,roughness:.42});
+   const ribbon=M(0xa22742),holly=M(0x297254);
+   const profile=[ [.019,-.013],[.021,-.010],[.016,-.004],[.013,.005],[.011,.015],[.004,.019] ];
+   const shell=new THREE.Mesh(new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),32),bronze);
+   shell.position.y=-.056;g.add(shell);
+   for(const [y,r,w] of [[-.067,.020,.00135],[-.062,.0168,.0007],[-.052,.0127,.00075],[-.041,.0087,.00065]])
+    ring(r,w,0,y,0,gilt).rotation.x=Math.PI/2;
+   cylY(.004,.016,0,-.067,0,metal);
+   const clapper=new THREE.Mesh(new THREE.SphereGeometry(.004,10,7),bronze);
+   clapper.position.set(0,-.074,0);g.add(clapper);
+   for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    const mark=box(.0028,.006,.0015,.0148*Math.sin(a),-.057,.0148*Math.cos(a),gilt,0,a,a%2?.54:-.54);
+    mark.rotateZ(.68);
+   }
+   for(const side of [-1,1]){
+    box(.016,.007,.004,side*.009,-.033,.007,ribbon,0,0,side*.40);
+    box(.006,.014,.004,side*.007,-.043,.011,ribbon,0,0,-side*.42);
+    box(.013,.005,.007,side*.011,-.032,-.004,holly,0,0,side*.54);
+    const berry=new THREE.Mesh(new THREE.SphereGeometry(.0028,9,6),M(0xe24b5c));
+    berry.position.set(side*.004,-.031,.011);g.add(berry);
+   }
+   break;
+  }
   case 'prism':{
    const point=new THREE.Mesh(new THREE.OctahedronGeometry(.022,0),gold);
    point.scale.set(.65,1,.61);point.position.y=-.055;point.rotation.z=.21;g.add(point);
@@ -8150,12 +8217,55 @@ function passCharmModel(id){
  passCharmTemplates.set(id,g);
  return gunCopy(g);
 }
+const danglingCharms=new WeakMap();
+const charmDown=V(0,-1,0);
 function addPassCharm(model,id){
- if(!id)return;
- const charm=passCharmModel(id),hold=model.userData.a.r;
- charm.position.set(.063,.012,hold[2]+.13);
- model.add(charm);
+ const carrier=model.userData.units?.[0]||model,hold=carrier.userData.a?.r;
+ if(!hasOwn(PASS_CHARMS,id)||!hold)return;
+ const charm=passCharmModel(id);
+ charm.position.set(.072,.012,hold[2]+.13);
+ carrier.add(charm);
+ danglingCharms.set(model,{
+  carrier,charm,initialized:false,position:V(),speed:V(),direction:charmDown.clone(),velocity:V(),
+  anchor:V(),delta:V(),force:V(),local:V(),inverse:new THREE.Quaternion()
+ });
 }
+function tickPassCharm(model,dt){
+ const joint=model&&danglingCharms.get(model);
+ if(!joint||!model.visible||dt<=0)return;
+ const {carrier,charm,position,speed,direction,velocity,anchor,delta,force,local,inverse}=joint;
+ carrier.updateWorldMatrix(true,false);
+ anchor.copy(charm.position).applyMatrix4(carrier.matrixWorld);
+ carrier.matrixWorld.decompose(local,inverse,force);
+ inverse.invert();
+ delta.copy(anchor).sub(position);
+ if(!joint.initialized||delta.lengthSq()>1.44||dt>.12){
+  joint.initialized=true;direction.copy(charmDown);speed.setScalar(0);velocity.setScalar(0);
+ }else{
+  const time=cl(dt,1/240,.05);
+  force.copy(delta).multiplyScalar(1/time).sub(speed).multiplyScalar(-1/time).clampLength(0,46);
+  speed.lerp(delta.multiplyScalar(1/time),1-Math.exp(-time*19));
+  force.y-=14;
+  // Project acceleration and velocity onto the tangent plane of the tether.
+  const step=time/3;
+  for(let i=0;i<3;i++){
+   velocity.addScaledVector(force,step*12).multiplyScalar(Math.exp(-step*5.4));
+   velocity.addScaledVector(direction,-velocity.dot(direction));
+   velocity.clampLength(0,12);
+   direction.addScaledVector(velocity,step).normalize();
+   if(direction.y>-.26){
+    direction.y=-.27;direction.normalize();
+    velocity.multiplyScalar(.76);
+   }
+  }
+ }
+ position.copy(anchor);
+ local.copy(direction).applyQuaternion(inverse);
+ // The charm hangs outboard of the receiver and cannot swing through it.
+ if(local.x<-.20){local.x=-.20;local.normalize()}
+ charm.quaternion.setFromUnitVectors(charmDown,local);
+}
+
 
 WG.TEA=[.6,0xb8733a,0,0xffb040];
 GS.TEA={n:[[.3,'bandpass',1200,.4,0,.9,1.8],[.2,'lowpass',520,.35,.04],[.06,'highpass',4800,.12]],o:[['sine',170,70,.2,.3]]};
@@ -8236,6 +8346,8 @@ function operatorPanel(a,material,stations,offset=[0,0,0],roll=0,pitch=0,yaw=0){
 }
 
 const operatorEquipment={
+ snowpatrol:{helmet:'hood',plate:.31,pockets:2,soft:true,low:true},
+ northstarSanta:{helmet:'hood',plate:.36,pockets:2,heavy:true},
  recruit:{helmet:'patrol',plate:.33,pockets:3,radio:1},
  breaker:{helmet:'assault',plate:.40,pockets:3,radio:1,heavy:true},
  peregrine:{helmet:'recon',plate:.27,pockets:2,radio:1,soft:true,low:true},
@@ -8667,7 +8779,7 @@ function operatorTorso(id){
  if(id==='meridian')return meridianTorso;
  return (a,rod,G)=>{
   const gear=operatorEquipment[id],plate=gear.plate,bodyWidth=gear.heavy?1.09:gear.low?.93:1;
-  const plated=!['crosswind','surveyor','lantern'].includes(id);
+  const plated=!['crosswind','surveyor','lantern','northstarSanta'].includes(id);
   operatorPanel(a,'fabric',[
    [-.072,.282,-.075,.087,.042],[-.026,.318,-.105,.095,.052],[.109,.305,-.109,.109,.062],
    [.23,.322,-.123,.131,.068],[.396,.404,-.126,.144,.079],[.492,.444,-.110,.126,.079],
@@ -8681,6 +8793,26 @@ function operatorTorso(id){
    [.525,.175,-.075,.098,.033],[.557,.176,-.081,.091,.032],[.606,.133,-.069,.073,.031],[.642,.114,-.060,.061,.027]
   ]);
   operatorPanel(a,'fabric',[[.59,.113,-.047,.064,.026],[.677,.099,-.041,.055,.024],[.704,.103,-.046,.056,.022]]);
+  if(id==='northstarSanta'){
+   operatorPanel(a,'holidayWool',[
+    [-.054,.307,-.089,.095,.036],[-.023,.333,-.108,.108,.043],[.017,.310,-.109,.113,.042]
+   ]);
+   operatorPanel(a,'holidayWool',[
+    [.516,.19,-.083,.104,.030],[.556,.193,-.084,.105,.038],[.605,.154,-.067,.080,.039]
+   ]);
+   operatorBlock(a,'stitch',.30,.066,.055,0,.071,.110);
+   operatorBlock(a,'trim',.083,.060,.032,0,.071,.143);
+   operatorBlock(a,'stitch',.060,.033,.010,0,.071,.163);
+   operatorPanel(a,'holidayWool',[
+    [.153,.034,.101,.127,.013],[.241,.043,.113,.137,.017],[.367,.049,.141,.151,.014],[.516,.055,.103,.132,.013]
+   ],[.032,0,.021],0,0,-.05);
+   for(const side of [-1,1]){
+    operatorBlock(a,'holidayPine',.086,.023,.019,side*.13,.465,.149,0,0,side*.46);
+    a('trim',G.ss,.011,.011,.009,side*.112,.471,.163);
+   }
+  }else if(id==='snowpatrol'){
+   operatorPanel(a,'holidayWool',[[.492,.183,-.081,.109,.037],[.545,.204,-.092,.098,.042],[.591,.157,-.077,.082,.038]]);
+  }
   if(plated)operatorPanel(a,'stitch',[
    [.119,plate*.81,-.132,.15,.043],[.182,plate*1.04,-.143,.173,.049],
    [.432,plate*1.08,-.144,.174,.055],[.497,plate*.77,-.10,.115,.045]
@@ -8904,6 +9036,21 @@ function operatorHead(id){
    }
    if(helmet==='recon'||helmet==='service')rod('stitch',-.091,.159,-.068,-.132,.324,-.088,.005);
   }
+  if(id==='northstarSanta'){
+   operatorPanel(a,'holidayWool',[
+    [.184,.210,-.117,.113,.055],[.203,.237,-.128,.120,.060],[.233,.227,-.118,.116,.057]
+   ]);
+   // The cap folds to one side and back so the pom shows from front and rear.
+   for(const [x,y,z,s] of [[0,.249,-.015,.108],[.029,.295,-.032,.084],[.075,.327,-.056,.057],[.113,.316,-.075,.033]]){
+    a('fabric',G.ss,s,s*.82,s,x,y,z);
+   }
+   a('holidayWool',G.ss,.032,.030,.031,.144,.301,-.082);
+   for(const [x,y,z,w] of [[-.045,.064,.103,.039],[.045,.064,.103,.039],[0,.036,.107,.067],[.007,.011,.108,.051],[-.007,-.012,.10,.035]]){
+    a('holidayWool',G.ss,w,.030,.038,x,y,z);
+   }
+  }else if(id==='snowpatrol'){
+   operatorPanel(a,'holidayWool',[[.188,.209,-.113,.095,.044],[.203,.225,-.114,.101,.048],[.219,.205,-.102,.100,.045]]);
+  }
   if(filter||helmet==='assault'){
    operatorPanel(a,'armor',[[.016,.092,.071,.107,.018],[.045,.161,.070,.131,.032],[.096,.164,.069,.126,.034],[.124,.127,.082,.111,.024]]);
    for(const side of [-1,1]){
@@ -8962,7 +9109,8 @@ function operatorGear(id,side,part,length=operatorSectionLengths[part]){
  if(id==='meridian')return part==='arm'||part==='forearm'?meridianBaredArm(side,part,length):meridianLeg(side,part);
  const kit=operatorEquipment[id],scale=length/operatorSectionLengths[part],width=kit.heavy?1.07:kit.low?.95:1;
  return (a,rod,G)=>{
-  operatorPanel(a,'fabric',operatorLimbProfiles[part].map(([y,w,b,f])=>[y*length,w*width,b*width,f*width,Math.min(w*.29,.039)]).reverse());
+  const cloth=id==='northstarSanta'&&(part==='shin'||part==='leg')?'holidayLeather':'fabric';
+  operatorPanel(a,cloth,operatorLimbProfiles[part].map(([y,w,b,f])=>[y*length,w*width,b*width,f*width,Math.min(w*.29,.039)]).reverse());
   const y=part==='arm'?-.072*scale:part==='forearm'?-.205*scale:part==='leg'?-.228:-.04;
   const pad=(w,h,d,x,y,z,roll=0)=>operatorBlock(a,'armor',w*width,h,d,x,y,z,0,0,roll);
   if(part==='arm'){
@@ -8993,6 +9141,10 @@ function operatorGear(id,side,part,length=operatorSectionLengths[part]){
     operatorBlock(a,'trim',.036,.031,.014,side*.016,cuff+.044,-.056,0,0,side*.12);
    }
    if(id==='machinist')for(let i=0;i<4;i++)pad(.068,.011,.027,side*.011,y+(.037-i*.022)*scale,-.085,side*.11);
+   if(id==='northstarSanta'||id==='snowpatrol'){
+    const cuff=-length*.885;
+    operatorPanel(a,'holidayWool',[[cuff-.025,.098,-.050,.053,.024],[cuff+.020,.101,-.052,.052,.027]]);
+   }
    for(const yy of [-.092,.096])rod('stitch',-.032,y+yy*scale,-.057,.046,y+yy*scale,-.05,.004);
   }else if(part==='leg'){
    operatorBlock(a,'stitch',.069,.133,.019,side*.046,y,.078,0,side*.28,-side*.16);
@@ -9196,6 +9348,10 @@ function operatorMaterials(id){
   trim:shared('trim',kit.trim,{},keyed?.30:.65,keyed?.59:.15),
   stitch:shared('stitch',keyed?0x4e3828:0x252522,{},.78,keyed?.43:.02),
   optic:shared('optic',kit.optic,keyed?{emissive:0x203238,emissiveIntensity:.35}:{},.24,.19),
+  ...(id==='northstarSanta'||id==='snowpatrol'?{
+   holidayWool:shared('winter-wool',id==='northstarSanta'?0xf2e8cf:0xd4ebf0,{map:operatorWeave()},.97,0),
+   holidayPine:shared('winter-pine',0x345c43,{},.82,0),holidayLeather:shared('winter-leather',0x181b21,{map:operatorWeave()},.91,0)
+  }:null),
   ...(id==='surveyor'?{
    skin:shared('skin',0xa86c51,{},.89,0),wool:shared('wool',0xe0d8bd,{map:operatorWeave()},.97,0),
    eyeWhite:shared('eye-white',0xe4d7bf),faceShadow:shared('face-shadow',0x33231f),
@@ -9813,176 +9969,204 @@ function gfxTick(dt){gt_+=dt;tickDerby(mapG?.userData.derby,gt_);tickCrashArena(
   ultraLighting.volume.value=sel.map===JUPITER_MAP?.32:.68;
   tickUltraProbes(dt);
  }
+ const bore=mapG?.userData.borePulse;
+ if(bore){
+  bore.pulse.position.y=.72+(gt_*.59%1)*4.6;
+  bore.beam.material.opacity=.13+.033*Math.sin(gt_*5.3);
+ }
  for(const o of gfxL)o.l.intensity=o.b*(.84+.1*Math.sin(gt_*(7+o.p)+o.p*9)+.06*Math.sin(gt_*23+o.p)+(Math.random()<.008?-.45:0))}
 
 ;
-/* ######## sky.js ######## */
-/* ===================== sky.js ===================== */
+/* ===================== Selenic Outpost ===================== */
 const LUNAR_MAP='Selenic Outpost';
 LX.FX[LUNAR_MAP]={...LX.FXD,ex:1.03,thr:.80,bl:.67,sat:.88,con:1.08,vig:.14,ray:0,haze:0,env:.66};
-const lunarRimCraters=[
- [-64,-43,19,6.5],[27,-65,22,5.8],[76,-7,28,8],[-72,40,22,7.6],
- [8,12,7,.65],[-49,62,20,5.4],[91,80,37,10],[-96,-112,40,12]
-];
+const lunarRimCraters=[[-75,-49,20,6.5],[27,-75,26,7], [79,10,27,7],
+ [-69,52,20,5.4],[85,76,37,10],[-105,-99,40,12]];
+function lunarRimRadius(angle){return 1+.10*Math.sin(angle*3+.65)+.071*Math.cos(angle*5-.62)+.045*Math.sin(angle*2)}
+function lunarInside(x,z){
+ const nx=x/49,nz=(z-2)/42,angle=Math.atan2(nz,nx);
+ return Math.hypot(nx,nz)<lunarRimRadius(angle);
+}
+function lunarContain(player,margin){
+ const nx=player.x/49,nz=(player.z-2)/42,angle=Math.atan2(nz,nx);
+ const r=Math.hypot(nx,nz),edge=lunarRimRadius(angle)-margin/40;
+ if(r>edge){player.x=nx*edge/r*49;player.z=2+nz*edge/r*42}
+}
+function lunarHeadroom(player,rise){
+ const {x,y,z}=player;
+ let roof=Infinity;
+ if(x>-16.5&&x<8.5&&Math.abs(z-29)<2.56){
+  const arc=Math.sqrt(1-(Math.abs(z-29)/2.96)**2);
+  roof=Math.min(4.85,1.03+arc*4.14);
+ }
+ if(Math.abs(z+4)<2.16){
+  if(x>-28&&x<-5&&y<2.10)roof=Math.min(roof,2.10);
+  if(x>8&&x<25&&y<3.80)roof=Math.min(roof,3.80);
+ }
+ return Math.min(rise,Math.max(0,roof-1.81-y));
+}
 function lunarFloor(x,z){
- const outside=cl(Math.max((Math.abs(x)-37)/13,(Math.abs(z)-27)/13),0,1);
- const folds=(Math.sin(x*.092+Math.sin(z*.053)*1.4)*1.8+Math.sin(z*.12-x*.04)*1.22+Math.sin(x*.27+z*.23)*.41);
- let y=outside*(folds-.006*Math.hypot(x,z));
- for(const [cx,cz,r,depth] of lunarRimCraters){
-  const dx=x-cx,dz=z-cz;
+ const cx=x+1,cz=z-3,a=Math.atan2(cz/22,cx/30),cut=.93+.12*Math.sin(a*3+.45)+.074*Math.cos(a*5);
+ const q=Math.hypot(cx/30,cz/22)/cut;
+ const bowl=-7.15*(1-cl(q,0,1)**2)**1.70;
+ const rim=2.72*Math.exp(-((q-1.03)**2)/.037)*(.67+.32*Math.sin(a*2-.85));
+ const terrain=.60*Math.sin(x*.13+z*.17)+.34*Math.sin(x*.33-z*.13)+.24*Math.cos(x*.43+z*.39);
+ const north=2.18*Math.exp(-((z+21)**2)/190)*Math.exp(-((x-4)**2)/1280);
+ const south=2.0*Math.exp(-((z-27)**2)/92)*Math.exp(-((x+11)**2)/360);
+ const outside=cl((Math.hypot(x/52,z/47)-.90)/.75,0,1);
+ let y=bowl+rim+terrain+north+south+outside*(1.25*Math.sin(x*.094+z*.148)-.014*Math.hypot(x,z));
+ // The landing slab and the tunnel have flat foundations cut into the rim.
+ const apron=1-cl(Math.max((Math.abs(x-34)-8)/3,(Math.abs(z-17)-7)/3),0,1);
+ const tube=1-cl(Math.max((Math.abs(x+4)-12)/4,(Math.abs(z-29)-2.3)/2.6),0,1);
+ y+=(Math.max(0,apron)**2)*(.52-y);
+ y+=tube**2*(1.5-y);
+ // Basalt shoulders bury the tube's sides while leaving both mouths exposed.
+ const shoulder=Math.abs(Math.abs(z-29)-5.14);
+ y+=2.65*Math.exp(-shoulder*shoulder/2.25)*cl((12.2-Math.abs(x+4))/3.8,0,1);
+ for(const [px,pz,r,depth] of lunarRimCraters){
+  const dx=x-px,dz=z-pz;
   if(Math.abs(dx)>r*1.5||Math.abs(dz)>r*1.5)continue;
-  const q=Math.hypot(dx,dz)/r;
-  y-=Math.max(0,1-q*q)**1.55*depth;
-  y+=Math.max(0,1-Math.abs(q-1.04)*4)**2*depth*.23;
+  const crater=Math.hypot(dx,dz)/r;
+  y-=Math.max(0,1-crater*crater)**1.55*depth;
+  y+=Math.max(0,1-Math.abs(crater-1.04)*4)**2*depth*.23;
  }
  return y;
 }
 function lunarGroundRay(o,d,far){
  const slope=d.y;
- if(Math.min(o.y,o.y+slope*far)>10)return far;
- const start=slope<0?cl((o.y-10)/-slope,0,far):0;
- const end=slope>0?cl((10-o.y)/slope,0,far):far;
+ if(Math.min(o.y,o.y+slope*far)>13)return far;
+ const start=slope<0?cl((o.y-13)/-slope,0,far):0;
+ const end=slope>0?cl((13-o.y)/slope,0,far):far;
  for(let t=start;t<=end;){
   const height=o.y+d.y*t-lunarFloor(o.x+d.x*t,o.z+d.z*t);
   if(height<=.035)return t;
-  t+=cl(height/(Math.abs(d.y)+1.45),.09,22);
+  t+=cl(height/(Math.abs(d.y)+1.61),.075,22);
  }
  return far;
 }
 function lunarGroundMesh(){
- const geometry=new THREE.PlaneGeometry(460,460,160,160);
+ const geometry=new THREE.PlaneGeometry(460,460,194,194);
  geometry.rotateX(-Math.PI/2);
  const pos=geometry.attributes.position,uv=geometry.attributes.uv,colors=[];
  const color=new THREE.Color();
+ const warp=v=>v*.45+v*Math.abs(v)/420;
  for(let i=0;i<pos.count;i++){
-  // Pack the grid more densely around the arena and spread it at the horizon.
-  const warp=v=>v*.45+v*Math.abs(v)/420;
   const x=warp(pos.getX(i)),z=warp(pos.getZ(i)),y=lunarFloor(x,z);
   pos.setXYZ(i,x,y,z);uv.setXY(i,.5+x/460,.5-z/460);
-  const mottling=.56+.14*Math.sin(.12*x+.08*z)+.13*Math.cos(.17*z+.077*x)+.10*Math.sin(.27*x+.46*z);
-  color.setRGB(.65+.31*mottling,.64+.30*mottling,.61+.30*mottling);
+  const strata=.6+.19*Math.sin(y*4.1+x*.08+z*.12)+.11*Math.sin(x*.19+z*.43);
+  const low=cl((-y+1)/10,0,1);
+  color.setRGB(.64+.36*strata-low*.09,.63+.34*strata-low*.09,.60+.35*strata-low*.074);
   colors.push(color.r,color.g,color.b);
  }
  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
- geometry.computeVertexNormals();
- return geometry;
+ geometry.computeVertexNormals();return geometry;
 }
+const lunarSecretSites=[
+ {code:'surface',x:-30,z:-14,label:'TRACE',letter:'I',message:'Trace locked · sample the bore beneath the broken gantry'},
+ {code:'bore',x:6,z:8,label:'BORE',letter:'II',message:'Sample accepted · return through the south lava tube'},
+ {code:'tube',x:-5,z:30.61,label:'RETURN',letter:'III',message:'Return confirmed · Dock 07 locker is unlocked'},
+ {code:'locker',x:38,z:22,label:'DOCK 07',letter:'',message:'Keyshooter recovered · 9 volleys'}
+];
+const lunarJumpPads=[[-7.2,-4],[10.2,-4]];
+const lunarStoneSites=[
+ [-18,5,3.0,2.6,2.3],[-14,10,3.2,3.2,2.1],[-8,17,2.8,3.6,2.3],
+ [16,10,2.7,3.0,2.4],[12,14,2.8,2.9,1.75],[23,8,3.6,3.1,2.7],
+ [-33,4,2.8,3,2.6],[-21,-15,3.9,2.6,2.15],[-6,-14,3.2,2.6,2.2],
+ [14,-16,2.9,3.6,2.2],[27,-12,3.6,3.7,2.1],[34,1,3.1,3.7,2.4],
+ [-31,17,3.1,3.2,2.85],[-26,20,2.1,3.2,1.9],[-25,8,1.7,2.9,1.65],
+ [35,-23,3.2,3.3,2.4],[-20,-28,3.4,3.7,2.2],[19,23,3.1,3.6,2.1],
+ [8,22,3.0,3.3,2.6],[-13,22,4.2,2.8,2.5],[11,30,3.3,3.8,2.0]
+];
 function lunarArenaBoxes(map){
- const boxes=[],details=map._v;
- const B=(x,z,w,d,top,bottom=0,color=0x788492,kind='metal')=>boxes.push([x,z,w,d,top,bottom,color,kind]);
- const D=(x,z,w,d,top,bottom,color,shape='b',kind='metal')=>details.push([x,z,w,d,top,bottom,color,shape,kind]);
- const ivory=0xc7c6bd,shell=0x8292a4,steel=0x293647,edge=0xe5a339,oxide=0x9e5237,cyan=0x8ed9ef;
- const stripes=(x,z,w,d,y,color=edge)=>D(x,z,w,d,y+.022,y,color);
- const barrier=(x,z,w,d,h=1.28)=>{
-  B(x,z,w,d,h,0,steel);
-  D(x,z,w+.1,d+.1,.23,.09,shell);
-  D(x,z,w+.08,d+.08,h,h-.13,edge);
+ const boxes=[],v=map._v,steel=0x2f3d48,ivory=0xb8bec0,rust=0x9b5936,gold=0xd99734;
+ const B=(x,z,w,d,h,y,c=steel,k='metal')=>boxes.push([x,z,w,d,h,y,c,k]);
+ const D=(x,z,w,d,h,y,c=steel,s='b',k='metal')=>v.push([x,z,w,d,h,y,c,s,k]);
+ const cover=(x,z,w,d,h,c=steel)=>{
+  const y=lunarFloor(x,z),top=y+h,seam=top-.12,base=y-.62;
+  // Keep the collision solid and give the casing and cap separate top surfaces.
+  B(x,z,w,d,top,base,c,'invisible');
+  D(x,z,w,d,seam,base,c);
+  D(x,z,w+.09,d+.09,top,seam,gold);
  };
- const cargo=(x,z,w,d,h,color)=>{
-  B(x,z,w,d,h,0,color);
-  D(x,z,w+.13,d+.13,.23,.11,steel);
-  D(x,z,w+.14,d+.14,h,h-.16,ivory);
-  for(const side of [-1,1])for(let p=-w*.34;p<=w*.35;p+=.52)
-   D(x+p,z+side*d*.5,.08,.13,h-.24,.28,steel);
- };
- // A continuous low perimeter lets the crater landscape show above the rails.
- for(const s of [-1,1]){
-  B(s*39,0,.56,61,1.04,0,steel);
-  B(0,s*30,78,.52,1.04,0,steel);
-  B(s*39,0,.59,61,12,1.04,0,'n');
-  B(0,s*30,78,.55,12,1.04,0,'n');
-  for(let k=-36;k<=36;k+=6){
-   D(k,s*30,.27,.78,1.17,0,ivory);
-   D(k,s*29.65,.3,.12,1.05,.85,cyan,'e');
+ for(const [x,z,w,d,h] of lunarStoneSites){
+  const y=lunarFloor(x,z);
+  B(x,z,w*.80,d*.80,y+h*.76,y-1,steel,'n');
+ }
+ // An ore conveyor collapsed over the crater. Its two surviving decks have
+ // different elevations, with a gap that only the lift pads can clear quickly.
+ for(const [side,start,end,top] of [[-1,-28,-5,2.55],[1,8,25,4.25]]){
+  const z=-4;
+  B((start+end)/2,z,end-start,4.3,top,top-.45,steel);
+  for(const x of side<0?[-22,-14,-7]:[10,17,23]){
+   const y=lunarFloor(x,z);
+   for(const dz of [-1.53,1.53])B(x,z+dz,.54,.62,top-.41,y-1,steel);
   }
-  for(let k=-27;k<=27;k+=6)D(s*39,k,.78,.28,1.16,0,ivory);
- }
- // Central pressure laboratory. Wide airlocks at either end and a two-sided
- // cross passage give access to the core without committing to the long lane.
- for(const s of [-1,1]){
-  for(const x of [-10.3,10.3]){
-   B(x,s*5.2,8,.52,5.8,0,ivory);
-   D(x,s*5.49,7.7,.14,1.17,.68,oxide);
-   for(let p=-3.2;p<=3.3;p+=1.07)D(x+p,s*5.51,.085,.12,5.6,1.22,steel);
+  const lip=side<0?start:end;
+  const landing=lunarFloor(lip+side*7.2,z);
+  for(let i=0;i<16;i++){
+   const x=lip+side*(i+.5)*.45,y=top+(landing-top)*(i+1)/16;
+   B(x,z,.46,3.85,y,y-.25,steel);
+   D(x,z-1.77,.37,.17,y+.025,y,gold);
   }
-  for(const z of [-4,4])B(s*14.2,z,.58,2.6,5.8,0,ivory);
-  B(s*14.2,0,.59,6,5.8,3.24,steel);
-  D(s*14.51,0,.1,4.9,3.27,3.10,cyan,'e');
-  B(0,s*5.2,12.7,.54,5.8,3.25,steel);
-  D(0,s*5.52,8,.08,3.29,3.16,cyan,'e');
-  for(const x of [-6,6])D(x,s*5.53,.23,.25,3.2,0,oxide);
-  // Technical tubes along the interior ceiling produce a readable line of lights.
-  for(const x of [-10,-5,0,5,10]){
-   D(x,s*3.9,2.3,.26,5.24,5.05,cyan,'e');
-   D(x,s*4.57,2.6,.38,5.31,5.08,steel);
+  const mid=(start+end)/2;
+  for(const dz of [-2.03,2.03]){
+   D(mid,z+dz,end-start,.10,top+.95,top+.85,gold);
+   for(let x=start+.35;x<end;x+=1.9)D(x,z+dz,.11,.14,top+.94,top,steel);
   }
+  D(mid,z+.03,end-start-.24,.11,top+.021,top,ivory);
  }
- B(0,0,29,11.25,6.04,5.45,shell,'concrete');
- D(0,0,13,6.2,6.46,6,steel);
- B(0,0,28.8,10.1,.19,-.07,0x515d67,'asphalt');
- for(const side of [-1,1]){
-  stripes(0,side*4.45,27.8,.13,.19);
-  stripes(0,side*1.82,24,.07,.19,ivory);
-  for(const x of [-12,-8,8,12]){
-   D(x,side*4.85,1.8,.31,2.32,.32,steel);
-   D(x,side*4.63,1.65,.16,2.12,1.7,shell);
-   D(x,side*4.54,.49,.06,2.07,1.94,cyan,'e');
-  }
+ const hubY=lunarFloor(-33,-16);
+ B(-34,-16,8.8,5.7,hubY+.17,hubY-.84,steel);
+ B(-34,-18.6,8.9,.45,hubY+3.91,hubY-.62,ivory);
+ B(-38.1,-16,.48,5.6,hubY+3.91,hubY-.61,ivory);
+ B(-34,-16,8.9,5.7,hubY+4.28,hubY+3.79,steel);
+ for(let i=0;i<4;i++)D(-37+i*1.85,-16.4,1.03,.23,hubY+3.70,hubY+3.57,0xc2ebff,'e');
+ // South lava tube. The chamber floor and the roof clearance are continuous.
+ for(const z of [25.40,32.60]){
+  B(-4,z,24,2.3,5.9,1.05,steel,'n');
+  for(const x of [-15.5,-10,-4,2,7.5])D(x,z+(z<29?.96:-.96),.24,.18,3.80,2.35,0x9e6b3e);
  }
- for(const s of [-1,1]){
-  cargo(s*21,s*-2,5.3,2.1,2.43,s===1?oxide:shell);
-  barrier(s*29,s*4,2.3,6.4,2.7);
-  barrier(s*32,s*-10,5,1.1,1.9);
-  barrier(s*11,s*10,5.5,1.08,1.34);
-  D(s*28,s*4,.09,3.4,2.6,2.4,cyan,'e');
-  for(let k=0;k<5;k++)stripes(s*(16+k*3.8),.08,1.3,.18,.018,ivory);
+ B(-4,29,24,8.5,6.9,4.85,steel,'n');
+ cover(-19,30,2.5,1.6,1.01,rust);cover(14.8,27.5,2.1,1.36,1.2);
+ // Dock 07 and the orienting landing lights on the eastern spur.
+ B(34,17,15.4,13.4,.75,.40,steel);
+ for(const sign of [-1,1]){
+  D(34+sign*7.30,17,.18,12.1,.774,.75,gold);
+  for(const x of [29.6,34,38.4])D(x,17+sign*5.80,.68,.12,.81,.75,0x96cdeb,'e');
  }
- for(const x of [-4.7,4.7])B(x,-.15,2,3,1.17,0,steel);
- // Dish ridge, with raised catwalk and cross-under. Both approaches are stepped.
- B(-6,-19,22,4.3,2.8,2.35,shell);
- for(const x of [-15,-8,2])for(const z of [-20.8,-17.2])
-  B(x,z,.64,.62,2.44,0,steel);
- for(const s of [-1,1]){
-  D(-6,-19+s*2.05,22,.13,3.78,3.63,edge);
-  for(let x=-16;x<5;x+=2)D(x,-19+s*2.05,.12,.14,3.77,2.8,steel);
-  for(let i=0;i<11;i++){
-   const end=s*11-6,x=end+s*(i+.5)*.57;
-   B(x,-19,.575,3.9,2.55-i*.235,0,steel);
-   D(x,-20.86,.565,.18,2.58-i*.235,2.55-i*.235,edge);
-  }
+ B(33,16,3.86,3.20,4.95,1.38,steel,'n');
+ for(const sign of [-1,1])for(const side of [-1,1])B(33+sign*2.53,16+side*2.53,.75,.75,1.25,.70,steel);
+ // Short baffles on the rim protect both spawn pockets.
+ for(const [x,z,w,d,h,c] of [
+  [-40,2,1.2,6,2.4,rust],[-38,9,6,1.2,2.1],[-34,23,4,1.13,1.75],
+  [-42,-6,1.2,4.4,1.9],[-26,-23,4,1.1,1.6],[-4,-29,4.5,1.2,2],
+  [10,-27,1.15,5.1,1.8],[30,-26,3.1,1.2,1.65],[39,-13,1.1,5,2.1,ivory],
+  [40,0,1.2,4.5,1.65],[44,10,1.1,3.4,1.71,rust],[22,20,4.3,1.2,1.48],
+  [23,28,4.3,1.2,2.14],[39,26,1.2,3.4,2.1,rust],[-8,-1,2.8,2.2,1.39],
+  [7,1,2.5,1.75,1.34],[0,17,2.1,2.45,1.30]
+ ])cover(x,z,w,d,h,c);
+ // The bore rig has four choked footings but a passable central undercroft.
+ for(const [x,z] of [[-5,5],[-4,11],[1,4],[2,10]]){
+  const y=lunarFloor(x,z);
+  B(x,z,1.19,1.22,y+2.25,y-.46,steel);
  }
- B(16,-19,5.6,6.2,1.07,0,steel);
- B(16,-19,2.8,2.8,4.5,1.07,shell);
- barrier(26,-22,4.7,2,1.7);barrier(0,-26,5.5,1.14,1.6);
- cargo(-27,-23,4.1,2.7,1.6,shell);cargo(30,-14,3,2.5,2.15,ivory);
- // Southern landing apron and the broken regolith beyond it.
- B(20,19,18,14,.28,-.17,steel);
- for(const s of [-1,1]){
-  stripes(20+s*8.4,19,.24,13,.28);
-  stripes(20,19+s*6.45,16.7,.24,.28);
-  B(19+s*2.6,19+s*2.6,1.25,1.25,.96,0,steel);
+ for(const site of lunarSecretSites){
+  const y=lunarFloor(site.x,site.z);
+  B(site.x,site.z,site.code==='locker'?1.74:.82,.58,y+1.16,y-.24,steel);
  }
- B(19,19,4.1,3.4,4.8,1.02,shell,'n');
- cargo(-22,19,6.4,4.1,2.7,ivory);cargo(-29,23,4.6,3,1.6,oxide);
- cargo(-19,24,5.7,2.7,1.97,steel);
- barrier(4.7,21,2,5.5,1.4);barrier(-7.6,13,4.8,1.2,1.6);
- barrier(-10,24,5.1,1.7,1.72);barrier(30,15,1.2,5.2,1.54);
- for(let i=0;i<7;i++)stripes(-11+i*3.25,27.1,1.55,.26,.014,ivory);
  return boxes;
 }
+const lunarSpawnsA=[[-40,-3],[-41,6],[-41,15],[-37,-8],[-28,-25],[-27,23]];
+const lunarSpawnsB=[[43,4],[39,9],[43,19],[34,25],[35,-11],[28,-15]];
 MAPS[LUNAR_MAP]={
- d:'Fight across an exposed lunar outpost. Cut through the pressure lab, take the dish gantry, or flank through the landing apron beneath Meridian Station.',
- H:39.5,open:1,tb:[-39,-30,39,30],inside:(x,z)=>Math.abs(x)<38.7&&Math.abs(z)<29.7,
+ d:'Low-gravity firefights across a collapsed mining crater. Cross the broken conveyor, drop into the bore, or cut through the south lava tube beneath Meridian Station.',
+ H:55,open:1,tb:[-54,-42,54,45],inside:lunarInside,contain:lunarContain,headroom:lunarHeadroom,
  navGround:true,groundHeight:lunarFloor,groundRay:lunarGroundRay,groundGeometry:lunarGroundMesh,groundVertexColors:true,groundSpan:460,
  viewDistance:360,sky:0x03050a,gr:0xa19b92,gt:'regolith',bc:0x79828b,
- fogColor:0x181822,fogN:161,fogF:425,hemi:1.04,hemiC:0xc2d0ec,hemiG:0x806e5b,sunI:1.12,sunC:0xfff1dd,
- lights:[[-9,4.9,-2,0xc9e8ff,2.2,14],[0,4.9,0,0xb1d8fe,2.8,14],[9,4.9,2,0xc9e8ff,2.2,14]],
- fb:[[-33,10],[33,-5]],zn:[[-23,17],[0,0],[15,-14]],
- modSpawns:{
-  A:[[-35,11],[-34,-18],[-32,16],[-36,25],[-23,-26],[-34,-6]],
-  B:[[34,-5],[35,9],[34,-21],[33,22],[32,27],[31,-26]],
-  all:[[-35,11],[-34,-18],[-32,16],[-36,25],[-23,-26],[-34,-6],[34,-5],[35,9],[34,-21],[33,22],[32,27],[31,-26],[-5,9],[8,-11],[-3,24],[6,-24]]
- },
+ fogColor:0x181822,fogN:161,fogF:425,hemi:1.02,hemiC:0xc2d0ec,hemiG:0x806e5b,sunI:1.14,sunC:0xfff1dd,
+ lights:[[-34,4.1,-16,0xc6e6ff,2.0,10],[-10,3.1,29,0xff9462,1.8,11],[3,3.25,29,0xffac6d,1.7,10],[-2,-1.6,10,0x65d8ee,4.2,13]],
+ fb:[[-41,13],[42,16]],zn:[[-29,-20],[1,13],[25,20]],
+ modSpawns:{A:lunarSpawnsA,B:lunarSpawnsB,all:[...lunarSpawnsA,...lunarSpawnsB,[-14,-27],[12,-26],[-23,26],[17,28]]},
  b(){return lunarArenaBoxes(this)},
  post:buildLunarLandmarks
 };
@@ -10109,40 +10293,135 @@ function lunarMark(root,words,x,y,z,rotation,width,height){
  const texture=new THREE.CanvasTexture(canvas);
  texture.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());
  const sign=lunarMesh(root,new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture}),x,y,z);
- sign.rotation.y=rotation;sign.userData.mapResources=[texture];sign.userData.radarHidden=true;
+ sign.rotation.y=rotation;sign.userData.mapResources=[texture];sign.userData.radarHidden=true;return sign;
+}
+function lunarLavaTube(root,m){
+ const xEnds=[-16.8,-16,-15,-13.4,-11.8,-10.2,-8.6,-7,-5.4,-3.8,-2.2,-.6,1,2.6,4.2,5.8,7.4,8.8];
+ const positions=[],colors=[],indices=[],uv=[],ink=new THREE.Color();
+ const segments=28;
+ for(let row=0;row<xEnds.length;row++){
+  const x=xEnds[row];
+  for(let i=0;i<=segments;i++){
+   const angle=i/segments*Math.PI;
+   for(const outer of [false,true]){
+    const n=Math.sin(x*.56+i*2.3)*.14+Math.sin(x*1.1-i*1.1)*.105;
+    const z=29+Math.cos(angle)*((outer?5.9:2.96)+(outer?2.2:1)*n);
+    const y=1.09+Math.sin(angle)*(outer?5.65:4.14)+(outer?2.5:.52)*n;
+    positions.push(x+(outer?n*.72:0),y,z);
+    const strata=.12*Math.sin(y*5.9+x*.27)+.071*Math.cos(y*13.5-x*.39);
+    const shade=(outer?.59:.31)+n*.37+strata;
+    ink.setRGB(shade,shade*.95,shade*.91);colors.push(ink.r,ink.g,ink.b);
+    uv.push(x/2.8,i/segments*4.8);
+   }
+   if(i===segments)continue;
+   const k=(row*(segments+1)+i)*2,next=k+(segments+1)*2;
+   if(row<xEnds.length-1)indices.push(k,next,k+2,k+2,next,next+2,k+1,k+3,next+1,k+3,next+3,next+1);
+   if(row===0||row===xEnds.length-1)indices.push(k,k+2,k+1,k+1,k+2,k+3);
+  }
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+ geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ geometry.setIndex(indices);geometry.computeVertexNormals();
+ const {map,normalMap}=LX.tex('regolith');
+ const lava=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.99,map,normalMap,
+  normalScale:new THREE.Vector2(.94,.94)});
+ const tube=lunarMesh(root,geometry,lava);
+ tube.userData.mapResources=[];tube.castShadow=true;tube.receiveShadow=true;
+ for(const x of [-15,-9,-3,3,7.2]){
+  for(const z of [26.6,31.4]){
+   lunarRod(root,m.foil,[x,1.48,z],[x,3.62,z],.11,7);
+   lunarBox(root,m.beacon,x,3.50,z,.39,.12,.12);
+  }
+  lunarRod(root,m.dark,[x,3.62,26.6],[x,4.55,28.25],.10,6);
+  lunarRod(root,m.dark,[x,4.55,29.75],[x,3.62,31.4],.10,6);
+  lunarRod(root,m.dark,[x,4.55,28.25],[x,4.55,29.75],.10,6);
+ }
+ lunarRod(root,m.foil,[-15.6,4.36,28.12],[8.2,4.36,28.12],.13,9);
+ lunarRod(root,m.foil,[-15.6,4.28,28.55],[8.2,4.28,28.55],.088,8);
+ lunarMark(root,'LAVA TUBE',-16.9,3.78,28.91,-Math.PI/2,3.6,.62);
+ lunarMark(root,'LAVA TUBE',8.9,3.83,29,Math.PI/2,3.6,.62);
+}
+function lunarBore(root,m){
+ const bore=new THREE.Group(),x=-1.2,z=8.35,y=lunarFloor(x,z);
+ bore.position.set(x,y,z);root.add(bore);
+ const ring=(size,height,material,thickness)=>lunarMesh(bore,new THREE.TorusGeometry(size,thickness,12,70),material,0,height,0);
+ ring(4.72,5.04,m.foil,.31).rotation.x=Math.PI/2;
+ ring(4.31,4.69,m.dark,.19).rotation.x=Math.PI/2;
+ ring(2.34,8.76,m.dark,.20).rotation.x=Math.PI/2;
+ ring(1.46,7.33,m.foil,.16).rotation.x=Math.PI/2;
+ ring(1.12,7.24,m.light,.075).rotation.x=Math.PI/2;
+ lunarMesh(bore,new THREE.CylinderGeometry(.36,1.24,1.45,12),m.ceramic,0,7.94,0);
+ lunarMesh(bore,new THREE.CylinderGeometry(.7,.4,1.62,12),m.dark,0,9.12,0);
+ lunarMesh(bore,new THREE.CylinderGeometry(.10,.41,.8,14),m.light,0,6.67,0);
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4,x=Math.cos(a),z=Math.sin(a);
+  lunarRod(bore,m.dark,[x*4.49,4.78,z*4.49],[x*2.10,8.75,z*2.10],.18,8);
+  lunarRod(bore,m.ceramic,[x*4.71,5.03,z*4.71],[x*4.18,4.52,z*4.18],.16,8);
+  const light=lunarBox(bore,i%2===0?m.light:m.beacon,x*4.68,4.62,z*4.68,.60,.17,.23);
+  light.rotation.y=-a-Math.PI/2;
+ }
+ for(const [px,pz] of [[-5,5],[-4,11],[1,4],[2,10]]){
+  const py=lunarFloor(px,pz);
+  lunarRod(root,m.ceramic,[px,py+.26,pz],[x+(px-x)*.84,y+4.66,z+(pz-z)*.84],.38,8);
+  lunarBox(root,m.foil,px,py+.34,pz,1.19,.64,1.19);
+ }
+ const beamMaterial=new THREE.MeshBasicMaterial({color:0x65dcff,transparent:true,opacity:.13,side:THREE.DoubleSide,
+  depthWrite:false,blending:THREE.AdditiveBlending});
+ const beam=lunarMesh(bore,new THREE.CylinderGeometry(.16,.83,6.04,32,1,true),beamMaterial,0,3.64,0);
+ beam.userData.mapResources=[];beam.userData.radarHidden=true;
+ const pulse=ring(1.13,.75,m.light,.043);
+ pulse.rotation.x=Math.PI/2;
+ root.userData.borePulse={beam,pulse};
+}
+function lunarConsole(root,m,site,index){
+ const {x,z,label,code,letter}=site,y=lunarFloor(x,z);
+ const locker=code==='locker',width=locker?1.78:.93,face=code==='tube'?-1:1;
+ lunarBox(root,m.dark,x,y+.53,z,width,1.16,.63);
+ const lampMaterial=new THREE.MeshBasicMaterial({color:0x70b7c6});
+ const lamp=lunarBox(root,lampMaterial,x,y+.84,z+face*.324,width*.53,.13,.024);
+ lamp.userData.mapResources=[];
+ lunarBox(root,m.foil,x,y+.13,z,width+.06,.145,.66);
+ lunarBox(root,m.ceramic,x,y+1.11,z,width+.05,.11,.68);
+ lunarMark(root,letter?label+'  /  '+letter:label,x,y+.61,z+face*.327,face<0?Math.PI:0,width*.87,.218);
+ if(locker){
+  lunarMark(root,'TRACE  /  BORE  /  RETURN',x,y+1.28,z+.26,0,2.16,.30);
+  const keyshooter=buildGun('KEY');
+  keyshooter.position.set(x,y+1.31,z);keyshooter.rotation.set(.34,Math.PI/2,0);keyshooter.scale.setScalar(.8);
+  keyshooter.visible=false;root.add(keyshooter);
+  root.userData.lunarDisplay=keyshooter;
+ }
+ root.userData.lunarLamps[index]=lamp;
 }
 function buildLunarLandmarks(root){
  const m=lunarMaterials(),random=MK.rnd(2890);
  const station=buildMeridianStation();
  station.position.set(-46,48,-149);station.rotation.set(.53,-.43,-.30);station.scale.setScalar(.94);
- root.add(station);
- root.userData.meridian=station;
+ root.add(station);root.userData.meridian=station;
  const earth=jovianEarth();
  earth.position.set(73,58,-183);earth.rotation.y=-1.04;earth.scale.setScalar(.88);
  earth.userData.mapResources=[];earth.userData.radarHidden=true;root.add(earth);
+ const altarY=lunarFloor(-34,-17);
  const dish=new THREE.Group();
- dish.position.set(16,5.6,-19);dish.rotation.set(-.67,.25,.33);
- const reflector=lunarMesh(dish,lunarDishGeometry(4.2),m.ceramic);
+ dish.position.set(-34,altarY+5.26,-16);dish.rotation.set(-.76,.25,.33);
+ const reflector=lunarMesh(dish,lunarDishGeometry(3.7),m.ceramic);
  m.ceramic.side=THREE.DoubleSide;
- const rim=lunarMesh(dish,new THREE.TorusGeometry(4.2,.08,7,42),m.dark,0,1.47,0);
+ const rim=lunarMesh(dish,new THREE.TorusGeometry(3.7,.08,7,42),m.dark,0,1.30,0);
  rim.rotation.x=Math.PI/2;
  for(let i=0;i<4;i++){
   const a=i*Math.PI/2+.35;
-  lunarRod(dish,m.dark,[3.68*Math.cos(a),1.14,3.68*Math.sin(a)],[0,3.25,0],.072);
+  lunarRod(dish,m.dark,[3.31*Math.cos(a),1.01,3.31*Math.sin(a)],[0,2.94,0],.071);
  }
- lunarMesh(dish,new THREE.CylinderGeometry(.26,.46,.74,12),m.foil,0,3.18,0);
- lunarBox(root,m.dark,16,4.63,-19,2.6,.42,2.2);
+ lunarMesh(dish,new THREE.CylinderGeometry(.21,.39,.60,12),m.foil,0,2.96,0);
+ lunarBox(root,m.dark,-34,altarY+4.61,-16,2.6,.67,2.2);
  root.add(dish);
- for(const s of [-1,1]){
-  lunarMark(root,'PRESSURE LAB',s*14.53,4.12,0,s*Math.PI/2,4.4,1.05);
-  lunarMark(root,'SELENIC  /  07',-10,4.62,s*5.49,s===1?0:Math.PI,5.84,1.34);
- }
- lunarMark(root,'MERIDIAN RELAY',16,3.65,-17.58,0,2.29,.53);
- const pad=lunarMesh(root,new THREE.RingGeometry(4.78,4.91,64,1,Math.PI*.12,Math.PI*1.76),
-  new THREE.MeshBasicMaterial({color:0xc2a150}),19.1,.294,19);
+ lunarMark(root,'MERIDIAN RELAY',-34,altarY+3.41,-13.11,0,4.0,.75);
+ const pad=lunarMesh(root,new THREE.RingGeometry(4.66,4.79,64,1,Math.PI*.12,Math.PI*1.76),
+  new THREE.MeshBasicMaterial({color:0xc2a150}),33,.769,16);
  pad.rotation.x=-Math.PI/2;pad.userData.mapResources=[];
  const lander=new THREE.Group();
- lander.position.set(19,.28,19);root.add(lander);
+ lander.position.set(33,.75,16);root.add(lander);
  const descent=lunarMesh(lander,new THREE.CylinderGeometry(2.10,1.48,1.28,8),m.foil,0,1.89,0);
  descent.rotation.y=Math.PI/8;
  lunarMesh(lander,new THREE.CylinderGeometry(1.38,1.98,1.67,8),m.ceramic,0,3.23,0).rotation.y=Math.PI/8;
@@ -10157,40 +10436,145 @@ function buildLunarLandmarks(root){
   lunarRod(lander,m.dark,[x*1.32,1.65,z*1.28],[x*2.51,.66,z*2.51],.075);
   lunarMesh(lander,new THREE.CylinderGeometry(.48,.65,.16,12),m.dark,x*2.7,.095,z*2.7);
  }
- const boulderGeo=new THREE.IcosahedronGeometry(1,2);
- const positions=boulderGeo.attributes.position;
+ lunarBore(root,m);lunarLavaTube(root,m);
+ root.userData.lunarLamps=[];
+ root.userData.lunarQuest={stage:0,seats:new Map()};
+ lunarSecretSites.forEach((site,i)=>lunarConsole(root,m,site,i));
+ for(const [x,z] of lunarJumpPads){
+  const y=x<0?2.55:4.25;
+  lunarMesh(root,new THREE.CylinderGeometry(1.48,1.54,.11,24),m.dark,x,y+.059,z);
+  const rim=lunarMesh(root,new THREE.TorusGeometry(1.15,.063,8,32),m.light,x,y+.117,z);
+  rim.rotation.x=Math.PI/2;
+  lunarMark(root,'LIFT',x,y+.12,z,0,1.0,.25).rotation.x=-Math.PI/2;
+ }
+ for(const lip of [-5,8]){
+  for(const [offset,length,twist] of [[-1.18,3.3,.54],[.98,2.2,.76]]){
+   const sign=lip<0?1:-1,y=lip<0?2.33:4.02;
+   lunarRod(root,m.dark,[lip,-.13+y,-4+offset],[lip+sign*length,y-1.82,-4+offset+twist],.15,5);
+   lunarRod(root,m.beacon,[lip+sign*.42,y-.37,-4+offset],[lip+sign*.82,y-.56,-4+offset+.15],.047,6);
+  }
+ }
+ const markerPose=new THREE.Object3D();
+ const makeMarkers=(w,h,d,material,count)=>{
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(w,h,d),material,count);
+  mesh.userData.radarHidden=true;root.add(mesh);
+  return mesh;
+ };
+ const posts=makeMarkers(.17,1.04,.27,m.dark,64),amber=makeMarkers(.21,.17,.20,m.beacon,16),blue=makeMarkers(.21,.17,.20,m.light,48);
+ for(let i=0;i<64;i++){
+  const a=i/64*Math.PI*2,r=lunarRimRadius(a)-.025,x=49*r*Math.cos(a),z=2+42*r*Math.sin(a);
+  const y=lunarFloor(x,z),warm=i%4===0;
+  markerPose.position.set(x,y+.44,z);markerPose.rotation.y=Math.PI/2-a;markerPose.updateMatrix();
+  posts.setMatrixAt(i,markerPose.matrix);
+  markerPose.position.y=y+.87;markerPose.updateMatrix();
+  (warm?amber:blue).setMatrixAt(warm?i/4:i-Math.floor(i/4)-1,markerPose.matrix);
+ }
+ const boulderGeo=new THREE.IcosahedronGeometry(1,2),positions=boulderGeo.attributes.position;
  for(let i=0;i<positions.count;i++){
   const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
-  const warp=.83+.18*Math.sin(x*33+y*17+z*28)+.16*Math.sin(y*24+z*32);
+  const warp=.85+.18*Math.sin(x*29+y*12+z*27)+.16*Math.sin(y*24+z*32);
   positions.setXYZ(i,x*warp,y*warp,z*warp);
  }
  boulderGeo.computeVertexNormals();
  const stone=LX.patch(new THREE.MeshStandardMaterial({roughness:.98,map:gTex('regolith')}),{macro:true});
- const rocks=new THREE.InstancedMesh(boulderGeo,stone,430),pose=new THREE.Object3D(),ink=new THREE.Color();
+ const natural=430;
+ const rocks=new THREE.InstancedMesh(boulderGeo,stone,natural+lunarStoneSites.length);
+ const pose=new THREE.Object3D(),ink=new THREE.Color();
  rocks.userData.mapResources=[];rocks.userData.radarHidden=true;
  for(let i=0;i<rocks.count;i++){
-  const a=random()*Math.PI*2,small=i>=285,dx=Math.cos(a),dz=Math.sin(a);
-  const perimeter=Math.min(39/Math.max(.001,Math.abs(dx)),30/Math.max(.001,Math.abs(dz)));
-  const r=small?random()**.45*perimeter:perimeter+6+random()**1.65*145;
-  const x=dx*r,z=dz*r;
-  const paved=Math.abs(z)<5.9&&Math.abs(x)<15.2||Math.abs(x-20)<10&&Math.abs(z-19)<8;
-  const size=small?(paved?.001:.065+random()**2.1*.21):.27+random()**4.2*4.9;
-  pose.position.set(x,lunarFloor(x,z)-size*.19,z);
-  pose.rotation.set(random()*1.2,random()*Math.PI*2,random()*.9);
-  pose.scale.set(size*(.85+random()*.7),size*(.48+random()*.62),size*(.88+random()*.5));
+  if(i<natural){
+   const a=random()*Math.PI*2,small=i>=285;
+   const rim=lunarRimRadius(a),r=small?random()**.52*rim:rim+.22+random()**1.68*2.44;
+   const x=49*r*Math.cos(a),z=2+42*r*Math.sin(a);
+   const excluded=Math.abs(x-34)<10&&Math.abs(z-17)<9||Math.abs(x+4)<13&&Math.abs(z-29)<6;
+   const size=small?(excluded?.001:.062+random()**2.1*.20):.24+random()**4.0*4.8;
+   pose.position.set(x,lunarFloor(x,z)-size*.19,z);
+   pose.rotation.set(random()*1.2,random()*Math.PI*2,random()*.9);
+   pose.scale.set(size*(.85+random()*.7),size*(.48+random()*.62),size*(.88+random()*.5));
+  }else{
+   const [x,z,w,d,h]=lunarStoneSites[i-natural];
+   pose.position.set(x,lunarFloor(x,z)+h*.15,z);
+   pose.rotation.set(.18,(i%4)*.4,.05);
+   pose.scale.set(w*.62,h*.86,d*.64);
+  }
   pose.updateMatrix();rocks.setMatrixAt(i,pose.matrix);
-  const shade=.36+random()*.36;
-  rocks.setColorAt(i,ink.setRGB(shade,shade*.98,shade*.96));
+  const shade=.42+random()*.28;
+  rocks.setColorAt(i,ink.setRGB(shade,shade*.96,shade*.92));
  }
  root.add(rocks);
+ const owned=Object.values(m);
  root.traverse(o=>{
-  if(o.material&&Object.values(m).includes(o.material)){
+  if(o.material&&owned.includes(o.material)){
    o.userData.mapResources=[];
-   o.castShadow=o.receiveShadow=o!==reflector;
+   o.castShadow=o.receiveShadow=o!==reflector&&!o.isInstancedMesh;
   }
  });
 }
 
+const lunarKitSize=9;
+function lunarQuestActive(){
+ return sel.map===LUNAR_MAP&&mode!=='Zombies'&&!practiceSession&&!window.SD_MOD_SESSION&&run&&!over;
+}
+function lunarSiteReach(player,index,tolerance=0){
+ const site=lunarSecretSites[index];
+ if(!site||!player||player.dead||Math.hypot(player.x-site.x,player.z-site.z)>2.06+tolerance)return false;
+ return Math.abs(player.y-lunarFloor(site.x,site.z))<1.33+tolerance;
+}
+function lunarQuestPrompt(){
+ if(!lunarQuestActive()||paused||P.dead||ST.mapOn||SK.tablet)return '';
+ const index=lunarSecretSites.findIndex((_site,i)=>lunarSiteReach(P,i));
+ if(index<0)return '';
+ const stage=mapG.userData.lunarQuest.stage;
+ if(index===3)return stage===3?'Recover Keyshooter':stage===4?'Locker empty':'Inspect Dock 07 locker';
+ return index<stage?'Inspect '+lunarSecretSites[index].label.toLowerCase():'Use '+lunarSecretSites[index].label.toLowerCase()+' terminal';
+}
+function lunarQuestDisplay(stage,index){
+ const data=mapG?.userData;
+ if(!data?.lunarQuest)return;
+ const quest=data.lunarQuest,advanced=stage>quest.stage;
+ quest.stage=stage;
+ for(let i=0;i<data.lunarLamps.length;i++)data.lunarLamps[i].material.color.setHex(i<stage?0x83fbd2:0x70b7c6);
+ data.lunarDisplay.visible=stage===3;
+ if(advanced&&stage===index+1){
+  msg(lunarSecretSites[index].message,3.7);
+  beep(490+index*92,.16,'sine',.072);
+  if(index===3&&!P.dead&&!wp.some(weapon=>weapon.lunarKit)){
+   const weapon=eff('KEY',[]);
+   Object.assign(weapon,{d:57,r:.53,m:lunarKitSize,mag:lunarKitSize,rs:0,res:0,lunarKit:true});
+   wp.push(weapon);swap(wp.length-1);
+  }
+ }else if(index===3&&stage<3){
+  msg('Dock 07 interlock · trace, bore, return',3.7);
+ }else if(stage===4){
+  msg('Dock 07 locker empty',2.1);
+ }else if(index>stage){
+  msg(stage===0?'No trace on file · try Meridian Relay':'Sequence incomplete · check the previous terminal',3.2);
+ }else{
+  msg('Terminal already recorded',2.0);
+ }
+}
+function lunarUseLocal(){
+ if(!lunarQuestActive()||paused||P.dead)return false;
+ const index=lunarSecretSites.findIndex((_site,i)=>lunarSiteReach(P,i));
+ if(index<0)return false;
+ const quest=mapG.userData.lunarQuest;
+ if(netOn&&!isHost)netSend({t:'lunar-use',node:index});
+ else lunarQuestDisplay(quest.stage==index?quest.stage+1:quest.stage,index);
+ return true;
+}
+function lunarUseFromGuest(data,link){
+ if(!lunarQuestActive()||!isHost)return;
+ const player=bots.find(b=>b.net&&b.id===link.peer&&b.al);
+ const pose=player&&{x:player.tx??player.x,y:player.ty??player.y,z:player.tz??player.z};
+ if(!lunarSiteReach(pose,data.node,.6))return;
+ const seats=mapG.userData.lunarQuest.seats,stage=seats.get(link.peer)||0;
+ const next=data.node===stage?stage+1:stage;
+ seats.set(link.peer,next);
+ if(next===4&&stage===3&&link.vt)link.vt.lunarRounds=lunarKitSize;
+ sendMatchPacket(link,{t:'lunar-state',to:link.peer,node:data.node,stage:next});
+}
+
+/* The finale and Decay share the same fracture geometry and resting pose. */
 const MOON_REMAINS_AGE=4.85;
 const lunarFractureVertex=`
  attribute float innerFace;
@@ -10343,10 +10727,12 @@ function addDecayMoon(root){
  const moon=createFracturedMoon(.24);
  // The broad piece and the fan above its right limb match the orbital shot.
  root.userData.distantMoon=moon.root;
+ moon.root.quaternion.setFromUnitVectors(V(0,0,1),decayMoonDirection.clone().negate());
  poseFracturedMoon(moon,MOON_REMAINS_AGE);
  root.add(moon.root);
 }
 
+/* ===================== Arena skies ===================== */
 /* Sky rays are reconstructed from the active camera, including scoped and XR views.
    The fullscreen triangle sits at far depth and has no world-space dome to clip. */
 var SKY_SUN={Switchyard:[-.78,.37,.29],Derby:[.18,.69,-.34],Blockfort:[.45,.75,-.35],Pillars:[-.2,.92,.3],Canyon:[-.86,.2,.3],Suburbia:[.3,.7,.5],Boomtown:[.6,.5,-.4],Rust:[.1,.85,-.5],Decay:[-.3,.55,.2],London:[.38,.6,.5],'Dry Dock':[.55,.3,-.45],'Hollow Estate':[-.5,.55,.4],Shardworks:[-.61,.39,-.44],'Practice Range':[.19,.85,-.49],'Selenic Outpost':[-.58,.45,-.68]};
